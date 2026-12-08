@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PumpCoin } from "@/lib/types";
 import { compactNumber, formatUsd, shortenAddress, timeAgo } from "@/lib/format";
 import { CoinImage } from "./CoinImage";
@@ -24,6 +24,7 @@ export function MarketsView() {
   const [isMobile, setIsMobile] = useState(false);
   const { holdings } = useWalletData();
   const router = useRouter();
+  const requestRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -35,13 +36,23 @@ export function MarketsView() {
   }, []);
 
   const load = useCallback(async (nextKind: Kind, nextQ: string) => {
+    // Abort the previous request so fast tab switches / typing can't leave an
+    // old response racing the new one, and cap the wait so the list never
+    // sits on a skeleton forever when an upstream is slow.
+    requestRef.current?.abort();
+    const ctrl = new AbortController();
+    requestRef.current = ctrl;
+    const timer = setTimeout(() => ctrl.abort(), 20_000);
     setLoading(true);
     setError(null);
     try {
       const params = new URLSearchParams();
       if (nextQ.trim()) params.set("q", nextQ.trim());
       else params.set("kind", nextKind);
-      const res = await fetch(`/api/coins?${params.toString()}`, { cache: "no-store" });
+      const res = await fetch(`/api/coins?${params.toString()}`, {
+        cache: "no-store",
+        signal: ctrl.signal,
+      });
       const json = (await res.json()) as {
         coins?: PumpCoin[];
         source?: string | null;
@@ -56,15 +67,26 @@ export function MarketsView() {
       setCoins(json.coins ?? []);
       setSource(json.source ?? null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (ctrl.signal.aborted && requestRef.current !== ctrl) return;
+      setError(
+        err instanceof Error && err.name === "AbortError"
+          ? "Markets API timed out. Switch trending/newest to retry."
+          : err instanceof Error
+            ? err.message
+            : String(err),
+      );
       setCoins([]);
     } finally {
-      setLoading(false);
+      clearTimeout(timer);
+      if (requestRef.current === ctrl) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void load(kind, q);
+    // Debounce typing so searching doesn't fire a request per keystroke.
+    const delay = q.trim() ? 400 : 0;
+    const id = setTimeout(() => void load(kind, q), delay);
+    return () => clearTimeout(id);
   }, [kind, load, q]);
 
   function onSearch(e: React.FormEvent) {

@@ -177,10 +177,12 @@ export function validateBotStart(args: {
   
   if (currency === "USD" || currency === "USDC") {
     const feeSol = MIN_SOL_RESERVED_FOR_FEES;
-    const feeUsd = feeSol * (args.solUsd ?? 101);
+    const price = args.solUsd;
+    const feeUsd =
+      price != null && Number.isFinite(price) && price > 0 ? feeSol * price : null;
     if (sol < feeSol) {
       return (
-        `Need at least ${feeSol} SOL (≈ $${feeUsd.toFixed(2)}) for transaction fees when using ${currency}. ` +
+        `Need at least ${feeSol} SOL${feeUsd != null ? ` (≈ $${feeUsd.toFixed(2)})` : ""} for transaction fees when using ${currency}. ` +
         `Top up a small amount of SOL for fees, and use ${currency} for trading capital.`
       );
     }

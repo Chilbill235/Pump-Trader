@@ -12,6 +12,13 @@ export const PUMP_API_FALLBACKS = [
   "https://advanced-api-v2.pump.fun",
 ] as const;
 
+/**
+ * Keyless token listing/metadata API (Jupiter Token API v2).
+ * pump.fun's public /coins* endpoints now 404, so market listings come from here.
+ */
+export const JUP_TOKEN_API_BASE =
+  process.env.JUP_TOKEN_API_BASE?.trim() || "https://lite-api.jup.ag";
+
 export const TOKEN_DECIMALS = 6;
 export const SOL_DECIMALS = 9;
 export const DEFAULT_SLIPPAGE_PCT = 5;

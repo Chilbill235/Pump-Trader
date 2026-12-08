@@ -36,7 +36,9 @@ export function CoinView({ mint }: { mint: string }) {
 
   useEffect(() => {
     let cancelled = false;
-    fetch(`/api/coins/${mint}`, { cache: "no-store" })
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15_000);
+    fetch(`/api/coins/${mint}`, { cache: "no-store", signal: ctrl.signal })
       .then(async (res) => {
         const json = (await res.json()) as {
           coin: PumpCoin | null;
@@ -49,14 +51,17 @@ export function CoinView({ mint }: { mint: string }) {
       .catch((err: unknown) => {
         if (!cancelled) setMetaErr(err instanceof Error ? err.message : String(err));
       });
-    fetch("/api/sol-price", { cache: "no-store" })
+    fetch("/api/sol-price", { cache: "no-store", signal: ctrl.signal })
       .then((r) => r.json())
       .then((j: { usd?: number | null }) => {
         if (!cancelled) setSolUsd(j.usd ?? null);
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => clearTimeout(timer));
     return () => {
       cancelled = true;
+      clearTimeout(timer);
+      ctrl.abort();
     };
   }, [mint]);
 

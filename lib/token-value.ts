@@ -23,6 +23,7 @@ import { quoteTrade, friendlyOnchainError } from "./sdk";
 import { fetchJupiterUsdPrice, getKnownTokenMeta } from "./jupiter";
 import { TOKEN_DECIMALS } from "./constants";
 import { lamportsToSol, tokensToUi } from "./format";
+import { setSolUsdPrice } from "./currency";
 
 export type TokenValueQuote = {
   mint: string;
@@ -86,7 +87,10 @@ export async function getSolUsd(): Promise<number | null> {
     const res = await fetch("/api/sol-price", { cache: "no-store" });
     if (!res.ok) return null;
     const j = (await res.json()) as { usd?: number | null };
-    return j.usd && Number.isFinite(j.usd) ? j.usd : null;
+    const usd = j.usd && Number.isFinite(j.usd) ? j.usd : null;
+    // Keep the shared price used by lib/currency.ts in sync with the feed.
+    setSolUsdPrice(usd);
+    return usd;
   } catch {
     return null;
   }

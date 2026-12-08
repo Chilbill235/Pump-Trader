@@ -1,4 +1,4 @@
-import { PUMP_API_BASE, PUMP_API_FALLBACKS } from "./constants";
+import { JUP_TOKEN_API_BASE, PUMP_API_BASE, PUMP_API_FALLBACKS } from "./constants";
 import type { PumpCoin } from "./types";
 
 type UnknownRecord = Record<string, unknown>;
@@ -13,7 +13,7 @@ function asArray(value: unknown): unknown[] {
   if (Array.isArray(value)) return value;
   const rec = asRecord(value);
   if (!rec) return [];
-  for (const key of ["coins", "data", "results", "items"]) {
+  for (const key of ["coins", "data", "results", "items", "tokens"]) {
     if (Array.isArray(rec[key])) return rec[key] as unknown[];
   }
   return [];
@@ -29,6 +29,13 @@ function num(value: unknown): number | null {
 
 function str(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value : null;
+}
+
+function isoMs(value: unknown): number | null {
+  const s = str(value);
+  if (!s) return null;
+  const t = Date.parse(s);
+  return Number.isFinite(t) ? t : null;
 }
 
 const IPFS_HOSTS = [
@@ -114,12 +121,73 @@ export function normalizeCoin(raw: unknown): PumpCoin | null {
   };
 }
 
+/**
+ * A pump.fun bonding curve graduates at 85 real SOL, which (with the 30 SOL
+ * virtual reserve) puts the token's market cap at roughly 411 SOL. That number
+ * is fixed by the curve math, so it is a reliable yardstick even when the
+ * pump.fun HTTP API is unavailable and only USD market cap is exposed.
+ */
+const GRADUATION_MC_SOL = 411;
+
+/** Normalize a Jupiter Token API v2 record (`lite-api.jup.ag/tokens/v2/*`). */
+export function normalizeJupToken(raw: unknown, solUsd: number | null): PumpCoin | null {
+  const rec = asRecord(raw);
+  if (!rec) return null;
+  const mint = str(rec.id) || str(rec.address) || str(rec.mint);
+  if (!mint) return null;
+
+  const usdMarketCap = num(rec.mcap) ?? num(rec.fdv);
+  const marketCapSol =
+    usdMarketCap != null && solUsd != null && solUsd > 0 ? usdMarketCap / solUsd : null;
+  const complete = marketCapSol != null && marketCapSol >= GRADUATION_MC_SOL;
+  const bondingCurvePct =
+    marketCapSol == null
+      ? null
+      : Math.max(0, Math.min(100, (marketCapSol / GRADUATION_MC_SOL) * 100));
+  const firstPool = asRecord(rec.firstPool);
+
+  return {
+    mint,
+    name: str(rec.name) || "Unknown",
+    symbol: str(rec.symbol) || "???",
+    description: str(rec.description) ?? undefined,
+    imageUri: proxifyImageUrl(str(rec.icon) || str(rec.image) || str(rec.logoURI)),
+    usdMarketCap,
+    marketCapSol,
+    complete,
+    bondingCurvePct,
+    createdAt: isoMs(firstPool?.createdAt) ?? isoMs(rec.createdAt),
+    lastTradeAt: isoMs(rec.updatedAt) ?? isoMs(rec.createdAt),
+    creator: str(rec.dev),
+    twitter: str(rec.twitter),
+    telegram: str(rec.telegram),
+    website: str(rec.website),
+    nsfw: false,
+    virtualSolReserves: null,
+    virtualTokenReserves: null,
+    realSolReserves: null,
+    replyCount: null,
+    uniqueBuyers: num(rec.holderCount) ?? num(rec.holders),
+    username: null,
+    isCurrentlyLive: false,
+    kingOfTheHillAt: null,
+    metadataUri: null,
+    isBanned: false,
+    raw: rec,
+  };
+}
+
+function isPumpToken(coin: PumpCoin): boolean {
+  return coin.raw?.launchpad === "pump.fun";
+}
+
 async function fetchJson(
   url: string,
   init?: RequestInit,
+  timeoutMs = 8000,
 ): Promise<{ ok: true; data: unknown } | { ok: false; status: number; body: string }> {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 8000);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetch(url, {
       ...init,
@@ -169,69 +237,132 @@ export async function pumpGet(
   );
 }
 
+async function jupGet(path: string): Promise<{ data: unknown; source: string }> {
+  const url = `${JUP_TOKEN_API_BASE}${path}`;
+  const result = await fetchJson(url);
+  if (result.ok) return { data: result.data, source: url };
+  const detail = result.status ? `HTTP ${result.status} ${result.body}` : result.body;
+  throw new Error(`Jupiter token API ${detail}`);
+}
+
+/**
+ * Newest pump.fun launches and trending pump.fun coins.
+ *
+ * pump.fun removed its public `/coins*` HTTP endpoints (they return 404 now), so
+ * listings come from Jupiter's keyless Token API v2. `tokens/v2/recent` is a
+ * live stream of newly indexed mints (most of them pump.fun); `toptrending/5m`
+ * is Jupiter's short-window activity ranking. Both carry holder counts,
+ * market cap and launchpad, which we filter to pump.fun tokens.
+ */
 export async function fetchCoinList(kind: "trending" | "newest"): Promise<{
   coins: PumpCoin[];
   source: string;
 }> {
-  const sort = kind === "newest" ? "created_timestamp" : "last_trade_timestamp";
-  const paths = [
-    `/coins?offset=0&limit=50&sort=${sort}&order=DESC&includeNsfw=false`,
-    `/coins/search?offset=0&limit=50&sort=${sort}&order=DESC&includeNsfw=false&searchTerm=`,
-    kind === "newest" ? "/coins/latest" : "/coins/for-you?offset=0&limit=50",
-  ];
-  const errors: string[] = [];
-  for (const path of paths) {
-    try {
-      const { data, source } = await pumpGet(path);
-      const coins = asArray(data)
-        .map(normalizeCoin)
-        .filter((c): c is PumpCoin => c !== null);
-      if (coins.length > 0) return { coins, source };
-      const one = normalizeCoin(data);
-      if (one) return { coins: [one], source };
-      errors.push(`${source} returned 0 coins`);
-    } catch (err) {
-      errors.push(err instanceof Error ? err.message : String(err));
-    }
+  const path =
+    kind === "newest" ? "/tokens/v2/recent" : "/tokens/v2/toptrending/5m";
+  const [{ data, source }, solUsd] = await Promise.all([
+    jupGet(path),
+    fetchSolPriceUsd(),
+  ]);
+  const all = asArray(data)
+    .map((t) => normalizeJupToken(t, solUsd))
+    .filter((c): c is PumpCoin => c !== null);
+  const pump = all.filter(isPumpToken);
+  const coins = pump.length > 0 ? pump : all;
+  if (coins.length === 0) {
+    throw new Error(`Jupiter token API returned no coins (${source}).`);
   }
-  throw new Error(
-    `Could not list pump.fun coins. ${errors.slice(-2).join(" | ")} Paste a mint on the coin page to trade via on-chain reads.`,
-  );
+  return {
+    coins,
+    source: pump.length > 0 ? `${source} · pump.fun` : source,
+  };
 }
 
+/** Free-text token search (mint, name or ticker) against Jupiter's token index. */
+export async function searchTokens(term: string): Promise<{
+  coins: PumpCoin[];
+  source: string;
+}> {
+  const q = term.trim();
+  const [{ data, source }, solUsd] = await Promise.all([
+    jupGet(`/tokens/v2/search?query=${encodeURIComponent(q)}`),
+    fetchSolPriceUsd(),
+  ]);
+  const all = asArray(data)
+    .map((t) => normalizeJupToken(t, solUsd))
+    .filter((c): c is PumpCoin => c !== null);
+  const pump = all.filter(isPumpToken);
+  const rest = all.filter((c) => !isPumpToken(c));
+  return {
+    coins: [...pump, ...rest],
+    source: `${source}${pump.length > 0 ? " · pump.fun first" : ""}`,
+  };
+}
+
+/**
+ * Coin metadata for the coin page. Jupiter indexes mints within seconds, so it
+ * is the primary source; pump.fun's old `/coins/{mint}` is kept as a fallback
+ * for the day that endpoint comes back.
+ */
 export async function fetchCoinMeta(mint: string): Promise<{
   coin: PumpCoin | null;
   source: string | null;
   error?: string;
 }> {
+  const errors: string[] = [];
+  try {
+    const [{ data, source }, solUsd] = await Promise.all([
+      jupGet(`/tokens/v2/search?query=${encodeURIComponent(mint)}`),
+      fetchSolPriceUsd(),
+    ]);
+    const exact = asArray(data)
+      .map((t) => normalizeJupToken(t, solUsd))
+      .find((c): c is PumpCoin => c !== null && c.mint === mint);
+    if (exact) return { coin: exact, source };
+    errors.push(`${source} had no exact match`);
+  } catch (err) {
+    errors.push(err instanceof Error ? err.message : String(err));
+  }
+
   try {
     const { data, source } = await pumpGet(`/coins/${mint}`);
-    return { coin: normalizeCoin(data), source };
+    const coin = normalizeCoin(data);
+    if (coin) return { coin, source };
+    errors.push(`${source} returned no coin`);
   } catch (err) {
-    return {
-      coin: null,
-      source: null,
-      error: err instanceof Error ? err.message : String(err),
-    };
+    errors.push(err instanceof Error ? err.message : String(err));
   }
+
+  return { coin: null, source: null, error: errors.slice(-2).join(" | ") };
 }
 
 export async function fetchSolPriceUsd(): Promise<number | null> {
+  // Tighter budget than the generic fetch: this runs inside every listing
+  // request, so a slow/downing upstream must not stall page loads. pump.fun's
+  // /sol-price still works, but only the primary host is tried here.
   try {
-    const { data } = await pumpGet("/sol-price");
-    const rec = asRecord(data);
-    return rec ? num(rec.solPrice) ?? num(rec.price) ?? num(rec.usd) : null;
-  } catch {
-    try {
-      const res = await fetch(
-        "https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd",
-        { cache: "no-store" },
-      );
-      if (!res.ok) return null;
-      const json = (await res.json()) as { solana?: { usd?: number } };
-      return json.solana?.usd ?? null;
-    } catch {
-      return null;
+    const result = await fetchJson(`${PUMP_API_BASE}/sol-price`, undefined, 4000);
+    if (result.ok) {
+      const rec = asRecord(result.data);
+      const price = rec ? num(rec.solPrice) ?? num(rec.price) ?? num(rec.usd) : null;
+      if (price != null && price > 0) return price;
     }
+  } catch {
+    // fall through to CoinGecko
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 4000);
+  try {
+    const res = await fetch(
+      "https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd",
+      { cache: "no-store", signal: ctrl.signal },
+    );
+    if (!res.ok) return null;
+    const json = (await res.json()) as { solana?: { usd?: number } };
+    return json.solana?.usd ?? null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
   }
 }

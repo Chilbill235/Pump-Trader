@@ -6,10 +6,9 @@ import { useActiveAccountId, useAccounts } from "@/components/AccountsProvider";
 import { loadAccountProfile, saveAccountProfile } from "@/lib/profile";
 import { notify } from "@/components/NotificationProvider";
 import { useSettings } from "@/components/SettingsProvider";
-import { AppShell } from "@/components/AppShell";
 
 const ACCENTS = ["#39ff88", "#0ea5e9", "#f59e0b", "#ec4899", "#a855f7", "#ef4444"];
-const EMOJIS = ["🚀", "💎", "🌙", "⚡", "🔥", "🦍", "🐳", "📈", "🤖", "🎯", "👑", "🪙"];
+const EMOJIS = ["🚀", "💎", "🌙", "⚡", "🔥", "🦍", "🐳", "📈", "🤖", "🎯", "👑", "🪙", "😍", "🍆", "🌶️", "🚋", "❌", "✅", "😣", "😛", "😉", "😚", "🐻", "☠️", "🤑", "😶‍🌫️", "😷"];
 
 export default function ProfilePage() {
   const accountId = useActiveAccountId();
@@ -48,8 +47,7 @@ export default function ProfilePage() {
   }
 
   return (
-    <AppShell>
-      <main className="mx-auto w-full max-w-3xl space-y-4 px-3 pb-24 pt-4 sm:px-4">
+    <div className="mx-auto w-full max-w-3xl space-y-4 px-3 pb-24 pt-4 sm:px-4">
         <header className="flex items-center justify-between">
           <div>
             <h1 className="font-mono text-lg font-semibold text-white">Profile</h1>
@@ -198,7 +196,6 @@ export default function ProfilePage() {
             </button>
           </>
         )}
-      </main>
-    </AppShell>
+    </div>
   );
 }

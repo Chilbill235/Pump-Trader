@@ -69,6 +69,7 @@ export function upsertPositionFromFill(args: {
     stopLossPct: existing?.stopLossPct ?? null,
     lastSignature: args.signature ?? existing?.lastSignature,
     paper: existing ? existing.paper && args.paper : args.paper,
+    managed: existing?.managed ?? false,
     updatedAt: Date.now(),
   };
 
@@ -83,7 +84,9 @@ export function upsertPositionFromFill(args: {
 export function updatePositionMeta(
   accountId: string | null,
   mint: string,
-  patch: Partial<Pick<Position, "takeProfitPct" | "stopLossPct" | "name" | "symbol">>,
+  patch: Partial<
+    Pick<Position, "takeProfitPct" | "stopLossPct" | "name" | "symbol" | "managed">
+  >,
 ): Position[] {
   const list = loadPositions(accountId).map((p) =>
     p.mint === mint ? { ...p, ...patch, updatedAt: Date.now() } : p,

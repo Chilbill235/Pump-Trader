@@ -2,6 +2,7 @@ import {
   PUMP_GRADUATION_SOL,
   PUMP_INITIAL_VIRTUAL_SOL,
 } from "./constants";
+import { MIN_BUY_SOL } from "./trade-limits";
 import type { AppSettings } from "./settings";
 import type {
   PipelineCandidate,
@@ -84,6 +85,8 @@ export type PipelineContext = {
   dailyAtRiskSol: number;
   openCostByMint: Record<string, number>;
   openPositionsCount: number;
+  /** Cash still spendable after open positions. Undefined = unlimited. */
+  availableSol?: number;
   momentumByMint?: Record<string, number>;
 };
 
@@ -112,6 +115,9 @@ export function ageMinutesOf(coin: PumpCoin, now = Date.now()): number {
 
 /** Bonding progress 0–100 from reserves. Complete coins are 100. */
 export function bondingCurvePctOf(coin: PumpCoin): number {
+  if (coin.bondingCurvePct != null && Number.isFinite(coin.bondingCurvePct)) {
+    return clamp(coin.bondingCurvePct, 0, 100);
+  }
   if (coin.complete) return 100;
   const realSol =
     coin.realSolReserves != null && Number.isFinite(coin.realSolReserves)
@@ -638,33 +644,39 @@ export function evaluateCoin(
   }
 
   const open = ctx.openCostByMint[coin.mint] ?? 0;
-  const sizeSol = Math.max(0, settings.maxPositionSol - open);
+  // Never queue a buy larger than the cash that is still free after open
+  // positions. Without this a small wallet queues several buys it cannot fund.
+  const freeCash =
+    ctx.availableSol == null ? Number.POSITIVE_INFINITY : Math.max(0, ctx.availableSol);
+  const sizeSol = Math.min(Math.max(0, settings.maxPositionSol - open), freeCash);
   if (settings.maxPositionSol <= 0 || sizeSol <= 0) {
     return {
       action: "skip",
       stage: "risk_limit",
       reason:
-        open > 0
-          ? `already at max_position_sol (${open.toFixed(4)} ≥ ${settings.maxPositionSol})`
-          : "max_position_sol is 0",
+        freeCash <= 0
+          ? "no free cash: open positions already use the spendable balance"
+          : open > 0
+            ? `already at max_position_sol (${open.toFixed(4)} ≥ ${settings.maxPositionSol})`
+            : "max_position_sol is 0",
       analysis,
       scores,
     };
   }
-  if (ctx.dailyAtRiskSol >= settings.dailyLossLimit) {
+  if (sizeSol < MIN_BUY_SOL) {
     return {
       action: "skip",
       stage: "risk_limit",
-      reason: `daily at-risk/loss ${ctx.dailyAtRiskSol.toFixed(3)} SOL ≥ limit ${settings.dailyLossLimit}`,
+      reason: `trade size ${sizeSol.toFixed(5)} SOL is below the on-chain minimum ${MIN_BUY_SOL} SOL (fees would exceed the trade)`,
       analysis,
       scores,
     };
   }
-  if (ctx.dailyAtRiskSol + sizeSol > settings.dailyLossLimit + 1e-9) {
+  if (settings.dailyLossLimit > 0 && ctx.dailyAtRiskSol >= settings.dailyLossLimit) {
     return {
       action: "skip",
       stage: "risk_limit",
-      reason: `this ${sizeSol} SOL buy would push daily at-risk ${ctx.dailyAtRiskSol.toFixed(3)} over ${settings.dailyLossLimit}`,
+      reason: `realized loss today ${ctx.dailyAtRiskSol.toFixed(3)} SOL ≥ daily loss limit ${settings.dailyLossLimit}`,
       analysis,
       scores,
     };
@@ -705,6 +717,7 @@ export function evaluateLaunchBatch(
     dailyAtRiskSol: number;
     openCostByMint: Record<string, number>;
     openPositionsCount: number;
+    availableSol?: number;
     now?: number;
     momentumByMint?: Record<string, number>;
     learning?: {
@@ -726,6 +739,7 @@ export function evaluateLaunchBatch(
     dailyAtRiskSol: extras.dailyAtRiskSol,
     openCostByMint: extras.openCostByMint,
     openPositionsCount: extras.openPositionsCount,
+    availableSol: extras.availableSol,
     momentumByMint: extras.momentumByMint ?? {},
   };
   const learning = extras.learning;
@@ -735,11 +749,11 @@ export function evaluateLaunchBatch(
     // Adaptive learning: bias the queued size based on the bot's recent
     // performance on this narrative / symbol. We never OVERSIZE beyond the
     // user's per-coin cap, but we can downsize when the bot is cold.
-      if (learning && decision.action === "queue" && decision.sizeSol != null) {
-        if (learning.sampleSize >= 8) {
-          const narKey = pickNarrativeKey(coin.name) ?? pickNarrativeKey(coin.symbol);
-          let mult = learning.sizeFraction * learning.health;
-          const why: string[] = [];
+    if (learning && decision.action === "queue" && decision.sizeSol != null) {
+      if (learning.sampleSize >= 8) {
+        const narKey = pickNarrativeKey(coin.name) ?? pickNarrativeKey(coin.symbol);
+        let mult = Math.max(0.1, Math.min(1, learning.sizeFraction * learning.health));
+        const why: string[] = [];
         if (narKey) {
           const nr = learning.narrativeWinRate[narKey];
           if (nr && nr.wins + nr.losses >= 3) {
@@ -757,17 +771,20 @@ export function evaluateLaunchBatch(
           mult *= 0.4;
           why.push(`symbol ${coin.symbol} lost before`);
         }
-        mult = Math.max(0.1, Math.min(1, mult));
-        const newSize = Math.max(0.0001, decision.sizeSol * mult);
+        const finalMult = Math.max(0.1, Math.min(1, mult));
+        const newSize = Math.max(0.0001, decision.sizeSol * finalMult);
         if (newSize < decision.sizeSol - 1e-9) {
           decision.sizeSol = newSize;
-          decision.reason = `${decision.reason} · learned sizing ×${mult.toFixed(2)} (${why.join(", ") || "robot health"})`;
+          decision.reason = `${decision.reason} · learned sizing ×${finalMult.toFixed(2)} (${why.join(", ") || "robot health"})`;
         }
       }
     }
     out.push(decision);
-    if (decision.action === "queue" && decision.sizeSol) {
-      ctx.dailyAtRiskSol += decision.sizeSol;
+    // Cash is the binding constraint, not the daily loss number. The old code
+    // added every queued size to dailyAtRiskSol, which double-counted the
+    // caller's pending exposure and blocked all later buys.
+    if (decision.action === "queue" && decision.sizeSol && ctx.availableSol != null) {
+      ctx.availableSol = Math.max(0, ctx.availableSol - decision.sizeSol);
     }
   }
   return out;

@@ -1,7 +1,8 @@
 // Pump Trader service worker.
-// Caches the shell so the app boots offline, and supports the
-// "background push" notifications fired by /api/push endpoints.
-const SHELL_CACHE = "pump-trader-shell-v1";
+// Caches the app shell so the app boots offline, and supports notification
+// clicks. API responses are deliberately never cached: data changes
+// constantly and a stale cached response would freeze the markets list.
+const SHELL_CACHE = "pump-trader-shell-v2";
 const SHELL_URLS = [
   "/",
   "/manifest.json",
@@ -29,6 +30,11 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== "GET") return;
   if (url.origin !== self.location.origin) return;
+  // Never intercept API calls or Next.js data requests. The app does its own
+  // caching/polling; a cache-first handler here would serve stale coins and
+  // balances forever.
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/_next/data/")) return;
+
   // Network-first for HTML so users always get the latest deployment.
   if (event.request.mode === "navigate" || event.request.headers.get("accept")?.includes("text/html")) {
     event.respondWith(
@@ -38,22 +44,28 @@ self.addEventListener("fetch", (event) => {
           caches.open(SHELL_CACHE).then((c) => c.put(event.request, copy)).catch(() => undefined);
           return res;
         })
-        .catch(() => caches.match(event.request).then((c) => c || caches.match("/"))),
+        .catch(async () => {
+          const cached = await caches.match(event.request);
+          return cached || (await caches.match("/")) || Response.error();
+        }),
     );
     return;
   }
-  // Cache-first for static assets.
+
+  // Cache-first for hashed static assets, with a network fallback.
   event.respondWith(
     caches.match(event.request).then(
       (cached) =>
         cached ||
         fetch(event.request)
           .then((res) => {
-            const copy = res.clone();
-            caches.open(SHELL_CACHE).then((c) => c.put(event.request, copy)).catch(() => undefined);
+            if (res.ok) {
+              const copy = res.clone();
+              caches.open(SHELL_CACHE).then((c) => c.put(event.request, copy)).catch(() => undefined);
+            }
             return res;
           })
-          .catch(() => cached),
+          .catch(() => cached || Response.error()),
     ),
   );
 });

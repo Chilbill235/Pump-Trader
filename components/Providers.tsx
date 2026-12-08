@@ -7,6 +7,7 @@ import { AppWalletProvider } from "./WalletProvider";
 import { AppShell } from "./AppShell";
 import { LoginScreen } from "./LoginScreen";
 import { TpSlWatcher } from "./TpSlWatcher";
+import { BotRunner } from "./BotRunner";
 import { WalletDataProvider } from "./WalletDataProvider";
 import { NotificationProvider } from "./NotificationProvider";
 import { ensureSchemaMigrated, flushPendingWrites } from "@/lib/storage";
@@ -47,6 +48,7 @@ function Gate({ children }: { children: React.ReactNode }) {
             <NotificationProvider>
               <AppShell>
                 <TpSlWatcher />
+                <BotRunner />
                 <ErrorBoundary scope="app">{children}</ErrorBoundary>
               </AppShell>
             </NotificationProvider>

@@ -55,11 +55,13 @@ export type JupiterSimplePrice = {
 };
 
 const KNOWN_MINTS: Record<string, { symbol: string; name: string; decimals: number; usd?: number }> = {
-  So11111111111111111111111111111111111111112: { symbol: "SOL", name: "Wrapped SOL", decimals: 9, usd: 101 },
+  // No static USD prices here except stablecoins: the old SOL=$101 entry was
+  // used as a price fallback and silently mispriced every USD conversion.
+  So11111111111111111111111111111111111111112: { symbol: "SOL", name: "Wrapped SOL", decimals: 9 },
   EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: { symbol: "USDC", name: "USD Coin", decimals: 6, usd: 1 },
   Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB: { symbol: "USDT", name: "Tether USD", decimals: 6, usd: 1 },
-  DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263: { symbol: "BONK", name: "Bonk", decimals: 5, usd: 0.000025 },
-  JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN: { symbol: "JUP", name: "Jupiter", decimals: 6, usd: 0.5 },
+  DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263: { symbol: "BONK", name: "Bonk", decimals: 5 },
+  JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN: { symbol: "JUP", name: "Jupiter", decimals: 6 },
 };
 
 const PRICE_CACHE = new Map<string, { usd: number; ts: number }>();
@@ -137,7 +139,10 @@ export async function fetchJupiterUsdPrice(mints: string[]): Promise<Record<stri
   for (const m of toFetch) {
     if (out[m] == null) {
       const known = KNOWN_MINTS[m];
-      if (known?.usd != null) {
+      // Only stablecoins keep a static fallback. For anything that trades,
+      // report "unknown" so callers don't compute PnL from a stale price.
+      const isStable = known?.symbol === "USDC" || known?.symbol === "USDT";
+      if (isStable && known?.usd != null) {
         out[m] = known.usd;
         PRICE_CACHE.set(m, { usd: known.usd, ts: Date.now() });
       }

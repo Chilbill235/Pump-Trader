@@ -10,10 +10,13 @@ const PRICE_ENDPOINTS = [
   "https://price.jup.ag/v2",
 ];
 
+// Stablecoins are definitionally ~$1 even if every feed is down. SOL is not a
+// constant: it used to be hardcoded here at $101, which quietly mispriced
+// every USD conversion whenever the real price moved. Omit it so callers see
+// "price unknown" instead of a confident wrong number.
 const STATIC_PRICES: Record<string, number> = {
   EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: 1,
   Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB: 1,
-  So11111111111111111111111111111111111111112: 101,
 };
 
 export async function GET(request: NextRequest) {
@@ -67,5 +70,10 @@ export async function GET(request: NextRequest) {
       staticResult[id] = { usdPrice: STATIC_PRICES[id] };
     }
   }
-  return NextResponse.json(staticResult || { error: "all_price_endpoints_failed", details: errors }, { status: 200 });
+  return NextResponse.json(
+    Object.keys(staticResult).length > 0
+      ? staticResult
+      : { error: "all_price_endpoints_failed", details: errors },
+    { status: 200 },
+  );
 }

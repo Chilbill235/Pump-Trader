@@ -84,6 +84,7 @@ export async function GET(req: NextRequest) {
       // Allowlist: never proxy arbitrary URLs (SSRF / open-proxy risk).
       const allowed = [
         "pump.fun",
+        "pump.mypinata.cloud",
         "arweave.net",
         "nftstorage.link",
         "gateway.pinata.cloud",
@@ -93,6 +94,11 @@ export async function GET(req: NextRequest) {
         "4everland.io",
         "cloudflare-ipfs.com",
         "cf-ipfs.com",
+        "metadata.jup.ag",
+        "datapi.jup.ag",
+        "jup.ag",
+        "shdw-drive.genesysgo.net",
+        "raw.githubusercontent.com",
       ];
       const ok =
         u.protocol === "https:" &&

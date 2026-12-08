@@ -50,8 +50,11 @@ export function TpSlWatcher() {
     let cancelled = false;
 
     async function tick() {
+      // Bot-opened positions must be watched too. They used to be skipped
+      // because their own TP/SL is null, which meant the bot never sold.
       const positions = loadPositions(accountId).filter(
-        (p) => p.takeProfitPct != null || p.stopLossPct != null,
+        (p) =>
+          p.takeProfitPct != null || p.stopLossPct != null || p.managed === true,
       );
       if (positions.length === 0) return;
       for (const p of positions) {
@@ -92,10 +95,16 @@ export function TpSlWatcher() {
           solLamports = v.solLamports;
         }
         if (!solLamports) return;
+        // A zero quote means there is no liquidity to price the position. Do
+        // not treat that as a -100% move and dump it at the bottom.
+        if (new BN(solLamports).isZero()) return;
         const pnl = pnlPct(new BN(p.costLamports), new BN(solLamports));
+        // Fall back to the run's defaults for positions the bot opened.
+        const tpPct = p.takeProfitPct ?? (p.managed ? settings.takeProfitPct : null);
+        const slPct = p.stopLossPct ?? (p.managed ? settings.stopLossPct : null);
         let kind: AppAlert["kind"] | null = null;
-        if (p.takeProfitPct != null && pnl >= p.takeProfitPct) kind = "take-profit";
-        else if (p.stopLossPct != null && pnl <= -Math.abs(p.stopLossPct)) kind = "stop-loss";
+        if (tpPct != null && pnl >= tpPct) kind = "take-profit";
+        else if (slPct != null && pnl <= -Math.abs(slPct)) kind = "stop-loss";
         if (!kind) return;
 
         const pnlBucket = kind === "take-profit" ? Math.floor(pnl) : Math.ceil(pnl);
@@ -114,7 +123,10 @@ export function TpSlWatcher() {
           message: `${kind} (${pnl.toFixed(2)}%)`,
         });
         let autoSold = false;
-        const autoSellPaper = p.paper || settings.simulateMode;
+        // The position's own paper/live flag decides how it closes. Using the
+        // global simulate setting here marked live positions as "sold" in paper
+        // mode and dropped them from tracking while the tokens stayed.
+        const autoSellPaper = p.paper;
         if (settings.autoSell && wallet.publicKey && wallet.connected) {
           try {
             const { receipt } = await simulateAndSend({
@@ -152,11 +164,16 @@ export function TpSlWatcher() {
             walletData.refresh();
           } catch (err) {
             autoSold = false;
+            // Release the fired key so the next tick retries the exit instead
+            // of silently holding a position that hit its stop.
+            const keys = loadFiredKeys(accountId);
+            keys.delete(key);
+            saveFiredKeys(accountId, keys);
             appendBotLog(accountId, {
               kind: "error",
               mint: p.mint,
               symbol: p.symbol,
-              message: `auto-sell failed: ${err instanceof Error ? err.message : String(err)}`,
+              message: `auto-sell failed (will retry): ${err instanceof Error ? err.message : String(err)}`,
             });
             console.error(`[TpSlWatcher] auto-sell failed for ${p.mint}:`, err);
           }

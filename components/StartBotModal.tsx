@@ -6,10 +6,16 @@ import { LAMPORTS_PER_SOL } from "@solana/web3.js";
 import { appendBotLog } from "@/lib/bot-log";
 import { useSettings } from "./SettingsProvider";
 import { useActiveAccountId } from "./AccountsProvider";
-import { validateBotStart } from "@/lib/trade-limits";
+import {
+  MIN_SOL_RESERVED_FOR_FEES,
+  validateBotStart,
+} from "@/lib/trade-limits";
+import { resetPeakEquity, setStartBankroll } from "@/lib/stats";
+import { setSolUsdPrice } from "@/lib/currency";
 import { BOT_DRAFT_KEY, BOT_SESSION_KEY } from "@/lib/constants";
 import { safeReadScoped, safeWriteScoped } from "@/lib/accounts";
 import { getBalanceWithFallback } from "@/lib/connection";
+import { computeTradePlan, type TradePlan } from "@/lib/risk-sizing";
 
 type Props = {
   open: boolean;
@@ -37,6 +43,8 @@ export function StartBotModal({ open, onClose }: Props) {
   const [busy, setBusy] = useState(false);
   const [balanceLamports, setBalanceLamports] = useState<number | null>(null);
   const [solUsd, setSolUsd] = useState<number | null>(null);
+  const [plan, setPlan] = useState<TradePlan | null>(null);
+  const autoSeededRef = useRef(false);
   const panelRef = useRef<HTMLDivElement | null>(null);
 
   // Rehydrate the user's previous bot config when the modal opens. We pull
@@ -128,12 +136,39 @@ export function StartBotModal({ open, onClose }: Props) {
       .then((r) => r.json())
       .then((j: { usd?: number | null }) => {
         if (!cancelled) setSolUsd(j.usd ?? null);
+        setSolUsdPrice(j.usd ?? null);
       })
       .catch(() => undefined);
     return () => {
       cancelled = true;
     };
   }, [open, wallet.publicKey, connection]);
+
+  // Fee-aware plan for the current balance. On a first run it seeds the form,
+  // so a small wallet is not handed the static 0.1 SOL cap (which is larger
+  // than the whole wallet) and a sub-$1 per-coin size.
+  useEffect(() => {
+    if (!open) {
+      autoSeededRef.current = false;
+      return;
+    }
+    if (balanceLamports == null) return;
+    const p = computeTradePlan({
+      balanceSol: balanceLamports / LAMPORTS_PER_SOL,
+      profile: "balanced",
+      solUsd,
+    });
+    setPlan(p);
+    if (autoSeededRef.current || !p.ok) return;
+    autoSeededRef.current = true;
+    if (currency !== "SOL" && (solUsd == null || solUsd <= 0)) return;
+    const draft = accountId
+      ? safeReadScoped<Record<string, unknown> | null>(accountId, BOT_DRAFT_KEY, null)
+      : null;
+    if (draft) return;
+    applyPlan(p);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, balanceLamports, solUsd, accountId, currency]);
 
   useEffect(() => {
     if (!open) return;
@@ -154,28 +189,70 @@ export function StartBotModal({ open, onClose }: Props) {
   if (!open) return null;
 
   const live = !simulate;
-  const gateError = validateBotStart({
-    walletConnected: wallet.connected,
-    balanceLamports,
-    solUsd,
-    currency,
-  });
+  // A USD/USDC limit can only be converted to SOL with a real price. Never
+  // guess one — a $101 fallback silently over/under-sizes every bot trade.
+  const priceMissing =
+    currency !== "SOL" &&
+    (solUsd == null || !Number.isFinite(solUsd) || solUsd <= 0);
+  const gateError =
+    validateBotStart({
+      walletConnected: wallet.connected,
+      balanceLamports,
+      solUsd,
+      currency,
+    }) ??
+    (priceMissing
+      ? "SOL price unavailable — can't convert your USD limits to SOL. Retry in a moment or switch the spend currency to SOL."
+      : null);
   const walletMissing = !wallet.connected;
   const canStart = !!wallet.connected && !gateError && confirmAck;
 
+  const configuredCapSol = convertToSol(perCoinCap);
+  const spendableSol =
+    balanceLamports != null
+      ? Math.max(0, balanceLamports / LAMPORTS_PER_SOL - MIN_SOL_RESERVED_FOR_FEES)
+      : null;
+  // Never size a bot buy above what the wallet can actually spend after
+  // rent + fees. On a $4 wallet the 0.1 SOL default cap is the entire balance,
+  // so every buy would fail on-chain.
+  const capSol =
+    spendableSol != null &&
+    Number.isFinite(configuredCapSol) &&
+    configuredCapSol > spendableSol
+      ? spendableSol
+      : configuredCapSol;
+  const capClamped =
+    Number.isFinite(capSol) &&
+    Number.isFinite(configuredCapSol) &&
+    capSol < configuredCapSol - 1e-12;
+
   function convertToSol(value: number): number {
     if (currency === "SOL") return value;
-    const price = solUsd ?? 101;
+    const price = solUsd;
+    if (price == null || !Number.isFinite(price) || price <= 0) return Number.NaN;
     return value / price;
   }
 
   function convertFromSol(sol: number): number {
     if (currency === "SOL") return sol;
-    const price = solUsd ?? 101;
+    const price = solUsd;
+    if (price == null || !Number.isFinite(price) || price <= 0) return Number.NaN;
     return sol * price;
   }
 
+  function applyPlan(p: TradePlan) {
+    if (!p.ok) return;
+    const cap = convertFromSol(p.perPositionSol);
+    const loss = convertFromSol(p.dailyLossLimitSol);
+    if (Number.isFinite(cap) && cap > 0) setPerCoinCap(Number(cap.toFixed(4)));
+    if (Number.isFinite(loss) && loss >= 0) setDailyLoss(Number(loss.toFixed(4)));
+    setMaxOpenPos(Math.max(1, p.maxOpenPositions));
+    setTpPct(p.recommendedTpPct);
+    setSlPct(p.recommendedSlPct);
+  }
+
   function formatCurrency(value: number): string {
+    if (!Number.isFinite(value)) return "—";
     if (currency === "SOL") return `${value.toFixed(4)} SOL`;
     if (currency === "USD" || currency === "USDC") return `$${value.toFixed(2)}`;
     return `${value.toFixed(4)} SOL`;
@@ -190,13 +267,20 @@ export function StartBotModal({ open, onClose }: Props) {
         autoSell: true,
         pipelineEnabled: true,
         slippagePct: slippage,
-        maxPositionSol: convertToSol(perCoinCap),
+        maxPositionSol: capSol,
         maxOpenPositions: maxOpenPos,
         dailyLossLimit: convertToSol(dailyLoss),
         takeProfitPct: tpPct,
         stopLossPct: slPct,
         requireMetadata: true,
       });
+      if (accountId && balanceLamports != null && balanceLamports > 0) {
+        // Drawdown must be measured from the peak of THIS session, otherwise a
+        // high-water mark left over from a bigger past balance trips the kill
+        // switch immediately on a smaller account.
+        resetPeakEquity(accountId);
+        setStartBankroll(accountId, balanceLamports / LAMPORTS_PER_SOL);
+      }
       if (accountId) {
         safeWriteScoped(accountId, BOT_DRAFT_KEY, {
           durationH,
@@ -221,7 +305,7 @@ export function StartBotModal({ open, onClose }: Props) {
         startedAt: Date.now(),
         durationHours: durationH,
         maxTrades,
-        perCoinCapSol: convertToSol(perCoinCap),
+        perCoinCapSol: capSol,
         maxOpenPos,
         dailyLossSol: convertToSol(dailyLoss),
         slippage,
@@ -412,6 +496,47 @@ export function StartBotModal({ open, onClose }: Props) {
                 onChange={(v) => setSlPct(Math.max(0.1, v))}
               />
             </div>
+            {capClamped ? (
+              <p className="mt-2 rounded-md border border-warn/40 bg-warn/5 p-2 text-[11px] text-warn">
+                Per-coin cap was lowered to {capSol.toFixed(4)} SOL — that is your whole spendable
+                balance after rent + fees. Fund the wallet, or run one coin at a time.
+              </p>
+            ) : null}
+            <div className="mt-3 space-y-1 rounded-md border border-neon/30 bg-neon/5 p-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-mono text-[10px] uppercase tracking-widest text-neon">
+                  Fee-aware sizing
+                </p>
+                <button
+                  type="button"
+                  disabled={!plan?.ok}
+                  onClick={() => {
+                    if (plan) applyPlan(plan);
+                  }}
+                  className="press rounded border border-neon/40 px-2 py-1 font-mono text-[10px] text-neon hover:bg-neon/10 disabled:opacity-40"
+                >
+                  use for my balance
+                </button>
+              </div>
+              {plan ? (
+                plan.ok ? (
+                  <p className="text-[11px] text-mute">
+                    {plan.perPositionSol.toFixed(4)} SOL/coin · up to {plan.maxOpenPositions}{" "}
+                    open · fees ≈ {plan.roundTripCostPct.toFixed(1)}% per round trip
+                    (break-even +{plan.breakEvenPct.toFixed(1)}%) · TP {plan.recommendedTpPct}% / SL{" "}
+                    {plan.recommendedSlPct}%
+                  </p>
+                ) : (
+                  plan.warnings.map((w) => (
+                    <p key={w} className="text-[11px] text-danger">
+                      {w}
+                    </p>
+                  ))
+                )
+              ) : (
+                <p className="text-[11px] text-mute">Reading balance…</p>
+              )}
+            </div>
           </Section>
 
           <Section title="Mode">
@@ -480,7 +605,7 @@ export function StartBotModal({ open, onClose }: Props) {
             {!wallet.connected
               ? "Connect wallet to start."
               : gateError
-                ? "Top up balance to start."
+                ? "Resolve the warning to start."
                 : !confirmAck
                   ? "Tick the acknowledgement to enable start."
                   : simulate
@@ -509,7 +634,7 @@ export function StartBotModal({ open, onClose }: Props) {
               : !wallet.connected
                 ? "CONNECT WALLET"
                 : gateError
-                  ? "BALANCE TOO LOW"
+                  ? "CAN'T START"
                   : live
                     ? "START LIVE BOT"
                     : "START PAPER BOT"}

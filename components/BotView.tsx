@@ -46,7 +46,7 @@ import { useSettings } from "./SettingsProvider";
 import { useActiveAccountId } from "./AccountsProvider";
 import { useWalletData } from "./WalletDataProvider";
 import { fetchJupiterUsdPrice } from "@/lib/jupiter";
-import { formatSol } from "@/lib/currency";
+import { formatSolUnits, setSolUsdPrice } from "@/lib/currency";
 
 const POLL_MS = 12_000;
 
@@ -126,6 +126,7 @@ export function BotView() {
       const res = await fetch("/api/sol-price", { cache: "no-store" });
       const j = (await res.json()) as { usd?: number | null };
       setSolUsd(j.usd ?? null);
+      setSolUsdPrice(j.usd ?? null);
     } catch {
       // ignore
     }
@@ -461,7 +462,7 @@ export function BotView() {
         />
         <StatCard
           label="Equity"
-          value={formatSol(stats.equitySol, settings.currency ?? "SOL", 4)}
+          value={formatSolUnits(stats.equitySol, settings.currency ?? "SOL", 4)}
           sub={
             solUsd != null
               ? `≈ $${(stats.equitySol * solUsd).toFixed(2)} · SOL $${solUsd.toFixed(2)}`
@@ -496,7 +497,7 @@ export function BotView() {
         )}
         <StatCard
           label="Realized PnL"
-          value={formatSol(stats.realizedPnlSol, settings.currency ?? "SOL", 4)}
+          value={formatSolUnits(stats.realizedPnlSol, settings.currency ?? "SOL", 4)}
           sub={`${(stats.realizedPnlPct * 100).toFixed(2)}% from start · drawdown ${(stats.drawdownPct * 100).toFixed(1)}%`}
           tone={stats.realizedPnlSol > 0 ? "neon" : stats.realizedPnlSol < 0 ? "danger" : "mute"}
         />

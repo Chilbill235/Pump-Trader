@@ -71,6 +71,16 @@ export function updatePeakEquity(accountId: string | null, equity: number): numb
   return next;
 }
 
+/**
+ * Clear the high-water mark. Drawdown should be measured from the peak of the
+ * *current* session; a peak left over from a larger past balance would trip
+ * the kill switch on every restart without the bot ever trading.
+ */
+export function resetPeakEquity(accountId: string | null): void {
+  if (!accountId) return;
+  removeScoped(accountId, PEAK_KEY);
+}
+
 export function getStartBankroll(accountId: string | null): number {
   return safeReadScoped<number>(accountId, START_BANKROLL_KEY, 0);
 }

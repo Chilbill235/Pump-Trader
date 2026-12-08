@@ -1,8 +1,20 @@
-import { fetchCoinList, fetchCoinMeta, normalizeCoin, pumpGet } from "./pump-api";
+import { fetchCoinList, fetchCoinMeta, searchTokens } from "./pump-api";
 import type { PumpCoin } from "./types";
 
 function needle(s: string): string {
   return s.trim().toLowerCase();
+}
+
+function isMintLike(raw: string): boolean {
+  return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(raw);
+}
+
+function matches(coin: PumpCoin, n: string): boolean {
+  return (
+    coin.mint.toLowerCase().includes(n) ||
+    coin.name.toLowerCase().includes(n) ||
+    coin.symbol.toLowerCase().includes(n)
+  );
 }
 
 export async function searchCoins(term: string): Promise<{
@@ -12,31 +24,16 @@ export async function searchCoins(term: string): Promise<{
   const raw = term.trim();
   if (!raw) return fetchCoinList("trending");
 
-  const looksLikeMint = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(raw);
-  if (looksLikeMint) {
+  if (isMintLike(raw)) {
     const meta = await fetchCoinMeta(raw);
-    if (meta.coin) return { coins: [meta.coin], source: meta.source ?? "mint" };
+    if (meta.coin) return { coins: [meta.coin], source: meta.source ?? "mint lookup" };
   }
 
   try {
-    const { data, source } = await pumpGet(
-      `/coins?offset=0&limit=50&sort=market_cap&order=DESC&includeNsfw=false`,
-    );
-    const one = Array.isArray(data) ? null : normalizeCoin(data);
-    const listed = [
-      ...(Array.isArray(data) ? data.map(normalizeCoin) : []),
-      one,
-    ].filter((c): c is PumpCoin => c !== null);
-    const n = needle(raw);
-    const hits = listed.filter(
-      (c) =>
-        c.mint.toLowerCase().includes(n) ||
-        c.name.toLowerCase().includes(n) ||
-        c.symbol.toLowerCase().includes(n),
-    );
-    if (hits.length > 0) return { coins: hits, source: `${source} (filtered)` };
+    const result = await searchTokens(raw);
+    if (result.coins.length > 0) return result;
   } catch {
-    // fall through to list merge
+    // fall through to filtering the live lists
   }
 
   const [trending, newest] = await Promise.all([
@@ -51,14 +48,9 @@ export async function searchCoins(term: string): Promise<{
     merged.push(c);
   }
   const n = needle(raw);
-  const hits = merged.filter(
-    (c) =>
-      c.mint.toLowerCase().includes(n) ||
-      c.name.toLowerCase().includes(n) ||
-      c.symbol.toLowerCase().includes(n),
-  );
+  const hits = merged.filter((c) => matches(c, n));
   return {
     coins: hits,
-    source: `${trending.source || newest.source} (client filter; /coins/search is 404)`,
+    source: `${trending.source || newest.source} (filtered locally; token search unavailable)`,
   };
 }

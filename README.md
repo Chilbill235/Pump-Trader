@@ -61,7 +61,7 @@ Defaults: unique_buyers >= 5, bonding_curve_pct < 40, has metadata, age > 2 minu
 Open http://localhost:3000/watch
 
 ## Markets HTTP API
-Listings proxy frontend-api-v3.pump.fun from Next.js routes. If HTTP fails, paste a mint and trade from on-chain reads on the coin page.
+pump.fun's public `/coins*` endpoints now return 404, so listings and coin metadata come from Jupiter's keyless Token API v2 (`lite-api.jup.ag`), filtered to pump.fun launches. SOL/USD still tries pump.fun's `/sol-price` first, then CoinGecko. If both HTTP paths fail, paste a mint and trade from on-chain reads on the coin page.
 
 ## Risks
 - Almost every pump.fun coin goes to zero.
@@ -69,5 +69,5 @@ Listings proxy frontend-api-v3.pump.fun from Next.js routes. If HTTP fails, past
 - Public RPC and pump HTTP fail often.
 - Auto-sell can fire on a wick. Keep it off until you understand it.
 - You are responsible for every signature. Not financial advice. No guaranteed profit.
-- Live 2026-09-02: GET /coins (trending/newest) and GET /coins/{mint} and GET /sol-price return 200. GET /coins/search and /coins/latest return 404; search filters the live lists and mint lookup still works. Paste a mint if HTTP is down — on-chain quotes still work.
+- Live 2026-12-07: pump.fun `/coins`, `/coins/search`, `/coins/for-you`, `/coins/latest` and `/coins/{mint}` return 404 (the other pump.fun API hosts are DNS-dead). `/sol-price` still responds. Markets and metadata are served through Jupiter's token index; on-chain quotes work independently.
 "# Pump-Trader" 

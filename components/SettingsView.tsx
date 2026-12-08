@@ -38,7 +38,10 @@ export function SettingsView() {
   const [tuneProfile, setTuneProfile] = useState<TuneProfile>("balanced");
   const [tuneResult, setTuneResult] = useState<ReturnType<typeof autoTuneSettings> | null>(null);
   const walletData = useWalletData();
-  const recPatch = useMemo(() => autoTuneSettings(walletData.sol ?? 0, "balanced").patch, [walletData.sol]);
+  const recPatch = useMemo(
+    () => autoTuneSettings(walletData.sol ?? 0, "balanced", walletData.solUsd).patch,
+    [walletData.sol, walletData.solUsd],
+  );
 
   const jumpTo = (id: string) => {
     document.getElementById(`settings-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -340,14 +343,16 @@ export function SettingsView() {
                 );
               })}
             </div>
-            {tuneResult && tuneResult.patch.slippagePct != null ? (
+            {tuneResult && tuneResult.rationale.length > 0 ? (
               <div className="mt-2 space-y-1">
                 {tuneResult.rationale.map((r) => (
                   <p key={r} className="text-[11px] text-mute">• {r}</p>
                 ))}
                 <button
                   type="button"
+                  disabled={!tuneResult.ok}
                   onClick={() => {
+                    if (!tuneResult.ok) return;
                     update(tuneResult.patch);
                     setTuneResult(null);
                     notify({
@@ -357,16 +362,20 @@ export function SettingsView() {
                       category: "system",
                     });
                   }}
-                  className="press mt-1 w-full rounded-md border border-neon/50 bg-neon/10 px-3 py-2 font-mono text-xs font-semibold text-neon hover:bg-neon/20 min-h-9"
+                  className="press mt-1 w-full rounded-md border border-neon/50 bg-neon/10 px-3 py-2 font-mono text-xs font-semibold text-neon hover:bg-neon/20 min-h-9 disabled:opacity-40"
                 >
-                  Apply these settings
+                  {tuneResult.ok ? "Apply these settings" : "Balance too small to trade"}
                 </button>
               </div>
             ) : null}
             {!tuneResult ? (
               <button
                 type="button"
-                onClick={() => setTuneResult(autoTuneSettings(walletData.sol ?? 0, tuneProfile))}
+                onClick={() =>
+                  setTuneResult(
+                    autoTuneSettings(walletData.sol ?? 0, tuneProfile, walletData.solUsd),
+                  )
+                }
                 className="press mt-2 w-full rounded-md border border-line bg-ink-850 px-3 py-2 font-mono text-xs text-mute hover:border-neon hover:text-neon min-h-9"
               >
                 ⚡ Calculate for my balance

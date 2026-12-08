@@ -9,6 +9,8 @@ export type PumpCoin = {
   imageUri?: string;
   usdMarketCap?: number | null;
   marketCapSol?: number | null;
+  /** Estimated bonding-curve progress (0–100) when reserve data is unavailable. */
+  bondingCurvePct?: number | null;
   complete?: boolean;
   createdAt?: number | null;
   lastTradeAt?: number | null;
@@ -69,6 +71,8 @@ export type Position = {
   stopLossPct: number | null;
   lastSignature?: string;
   paper: boolean;
+  /** Opened by the bot; TP/SL fall back to the run defaults. */
+  managed?: boolean;
   updatedAt: number;
 };
 

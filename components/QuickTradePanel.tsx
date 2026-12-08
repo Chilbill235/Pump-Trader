@@ -22,7 +22,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { useSettings } from "./SettingsProvider";
 import { useActiveAccountId } from "./AccountsProvider";
 import { notify } from "./NotificationProvider";
-import { formatSol, formatToken } from "@/lib/currency";
+import { formatSol, formatToken, formatUsd, setSolUsdPrice } from "@/lib/currency";
 import {
   fetchJupiterQuote,
   fetchJupiterUsdPrice,
@@ -275,6 +275,8 @@ export function QuickTradePanel(props: Props) {
       .then((r) => r.json())
       .then((j: { usd?: number | null }) => {
         if (j.usd && Number.isFinite(j.usd)) setSolPrice(j.usd);
+        // Keep the shared formatter price in sync so money labels match.
+        setSolUsdPrice(j.usd);
       })
       .catch(() => undefined);
   }, []);
@@ -460,7 +462,8 @@ export function QuickTradePanel(props: Props) {
           setQuote({
             venue: q.venue,
             inMint: props.mint,
-            inSymbol,
+            // On a sell the input asset is the coin itself, not the pay-with token.
+            inSymbol: symbol,
             inDecimals: outDecimals,
             inAmountRaw: parsed.inRaw.toString(),
             outMint: SOL_MINT,
@@ -488,16 +491,21 @@ export function QuickTradePanel(props: Props) {
       const outMint = side === "buy" ? props.mint : SOL_MINT;
       const outSymbolResolved = side === "buy" ? symbol : "SOL";
       const outDecimalsResolved = side === "buy" ? outDecimals : 9;
-      const prices = await fetchJupiterUsdPrice([inMint, outMint]);
-      const inUsd = prices[inMint] ?? (inMint === SOL_MINT ? solPrice : null);
+      // A sell always spends the coin, regardless of which token is selected as
+      // the pay-with input for buys. Label and price the right asset.
+      const inputMint = side === "buy" ? inMint : props.mint;
+      const inputSymbol = side === "buy" ? inSymbol : symbol;
+      const inputDecimals = side === "buy" ? inDecimals : outDecimals;
+      const prices = await fetchJupiterUsdPrice([inputMint, outMint]);
+      const inUsd = prices[inputMint] ?? (inputMint === SOL_MINT ? solPrice : null);
       const usd = inUsd != null
-        ? inUsd * Number(uiToTokensDisplay(amount, inDecimals))
+        ? inUsd * Number(uiToTokensDisplay(amount, inputDecimals))
         : null;
       setQuote({
         venue: "jupiter",
-        inMint,
-        inSymbol,
-        inDecimals,
+        inMint: inputMint,
+        inSymbol: inputSymbol,
+        inDecimals: inputDecimals,
         inAmountRaw: parsed.inRaw.toString(),
         outMint,
         outSymbol: outSymbolResolved,
@@ -1355,12 +1363,12 @@ export function QuickTradePanel(props: Props) {
               <>
                 <p>
                   {side === "buy"
-                    ? `Spend ${formatSol(quote.inAmountRaw, settings.currency, quote.inDecimals > 6 ? 4 : 2)} → ~${formatToken(quote.outAmountRaw, quote.outDecimals, settings.currency)} ${quote.outSymbol}`
-                    : `Sell ${formatToken(quote.inAmountRaw, quote.inDecimals, settings.currency)} ${quote.inSymbol} → ~${formatSol(quote.outAmountRaw, settings.currency, 4)}`}
+                    ? `Spend ${formatSol(quote.inAmountRaw, settings.currency, quote.inDecimals > 6 ? 4 : 2)} → ~${formatToken(quote.outAmountRaw, quote.outDecimals)} ${quote.outSymbol}`
+                    : `Sell ${formatToken(quote.inAmountRaw, quote.inDecimals)} ${quote.inSymbol} → ~${formatSol(quote.outAmountRaw, settings.currency, 4)}`}
                 </p>
                 <p>Via {venueLabel} · slippage {settings.slippagePct}%</p>
                 {quote.usdValue != null ? (
-                  <p>≈ {formatSol(String(Math.round(quote.usdValue * 1_000_000)), settings.currency, 2)}</p>
+                  <p>≈ {formatUsd(quote.usdValue, settings.currency)}</p>
                 ) : null}
               </>
             ) : null}

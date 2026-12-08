@@ -129,15 +129,16 @@ export function updateLearningFromClosedTrades(
 
   // Kelly fraction: f* = (b*p - q) / b where b = payoff, p = win rate, q = 1-p.
   // We use a quarter-Kelly (more conservative) and clamp to a [0.1, 1.0] range
-  // so the bot never bets more than the user's per-coin cap.
+  // so the bot never bets more than the user's per-coin cap. (Previously this
+  // multiplied by 4, which silently turned it back into full Kelly.)
   const kelly = Math.max(0, (payoff * winRate - (1 - winRate)) / Math.max(0.0001, payoff));
-  const sizeFraction = clamp(0.25 * kelly * 4, 0.1, 1.0);
+  const sizeFraction = clamp(0.25 * kelly, 0.1, 1.0);
 
   // Narrative hit rate
   const narrativeWinRate: LearningSnapshot["narrativeWinRate"] = {};
   const symbolHitRate: LearningSnapshot["symbolHitRate"] = {};
   for (const t of window) {
-    const key = pickNarrativeKey(t.symbol) ?? pickNarrativeKey(t.mint);
+    const key = pickNarrativeKey(t.symbol);
     if (key) {
       const k = narrativeWinRate[key] ?? { wins: 0, losses: 0, rate: 0 };
       if (t.pnlSol > 0) k.wins++;

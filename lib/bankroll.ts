@@ -11,10 +11,21 @@ export type BankrollConfig = {
 
 export const DEFAULT_BANKROLL_CONFIG: BankrollConfig = {
   enabled: true,
-  equityFloorSol: 0.05,
+  // Emergency dust floor only (~$0.70). This used to be 0.05 SOL, which is
+  // more than a $4 wallet holds — the kill switch fired before the bot could
+  // ever place its first trade.
+  equityFloorSol: 0.005,
   drawdownPct: 0.25,
   maxLossPerSessionSol: 0.5,
 };
+
+/**
+ * A session may lose at most this share of the bankroll it started with.
+ * The configured `maxLossPerSessionSol` is an absolute cap, but almost any
+ * absolute cap is wrong for a small account, so we scale it to the session's
+ * starting equity and take whichever limit is tighter.
+ */
+export const SESSION_LOSS_FRACTION = 0.4;
 
 export function loadBankrollConfig(accountId: string | null): BankrollConfig {
   if (typeof window === "undefined" || !accountId) return DEFAULT_BANKROLL_CONFIG;
@@ -64,9 +75,17 @@ export function evaluateBankroll(args: {
         reasons.push(killSwitchReason);
       }
     }
-    if (args.realizedLossSessionSol >= args.cfg.maxLossPerSessionSol) {
+    const startBankrollSol = getStartBankroll(args.accountId);
+    const sessionLossCap =
+      startBankrollSol > 0
+        ? Math.min(
+            args.cfg.maxLossPerSessionSol,
+            Math.max(0.002, startBankrollSol * SESSION_LOSS_FRACTION),
+          )
+        : args.cfg.maxLossPerSessionSol;
+    if (args.realizedLossSessionSol >= sessionLossCap) {
       killSwitch = true;
-      killSwitchReason = `Session loss ${args.realizedLossSessionSol.toFixed(3)} SOL exceeded limit ${args.cfg.maxLossPerSessionSol} SOL. Bot stopped.`;
+      killSwitchReason = `Session loss ${args.realizedLossSessionSol.toFixed(3)} SOL exceeded limit ${sessionLossCap.toFixed(3)} SOL. Bot stopped.`;
       reasons.push(killSwitchReason);
     }
   }
