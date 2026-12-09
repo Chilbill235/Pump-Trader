@@ -7,6 +7,7 @@ import {
   getSellSolAmountFromTokenAmount,
 } from "@nirholas/pump-sdk";
 import BN from "bn.js";
+import { fetchJupiterQuote } from "./jupiter";
 import type { CoinOnchain, QuoteResult, TradeSide, Venue } from "./types";
 
 const sdkCache = new WeakMap<Connection, OnlinePumpSdk>();
@@ -72,27 +73,36 @@ export function withRetryLabel<T>(fn: () => Promise<T>, label: string, retries =
 export async function fetchCoinOnchain(
   connection: Connection,
   mint: string,
-): Promise<CoinOnchain> {
+): Promise<CoinOnchain | null> {
   const sdk = getPumpSdk(connection);
   const mintPk = new PublicKey(mint);
-  const [summary, curve] = await Promise.all([
-    withRetry(() => sdk.fetchBondingCurveSummary(mintPk), "fetchBondingCurveSummary"),
-    withRetry(() => sdk.fetchBondingCurve(mintPk), "fetchBondingCurve"),
-  ]);
-  const graduated = Boolean(summary.isGraduated || curve.complete);
-  return {
-    mint,
-    graduated,
-    complete: Boolean(curve.complete),
-    progressBps: Number(summary.progressBps ?? (graduated ? 10_000 : 0)),
-    marketCapLamports: bnStr(summary.marketCap),
-    buyPriceLamportsPerToken: bnStr(summary.buyPricePerToken),
-    sellPriceLamportsPerToken: bnStr(summary.sellPricePerToken),
-    realSolReserves: bnStr(summary.realSolReserves ?? curve.realSolReserves),
-    realTokenReserves: bnStr(summary.realTokenReserves ?? curve.realTokenReserves),
-    tokenTotalSupply: bnStr(curve.tokenTotalSupply),
-    creator: curve.creator ? curve.creator.toBase58() : null,
-  };
+  try {
+    const [summary, curve] = await Promise.all([
+      withRetry(() => sdk.fetchBondingCurveSummary(mintPk), "fetchBondingCurveSummary"),
+      withRetry(() => sdk.fetchBondingCurve(mintPk), "fetchBondingCurve"),
+    ]);
+    const graduated = Boolean(summary.isGraduated || curve.complete);
+    return {
+      mint,
+      graduated,
+      complete: Boolean(curve.complete),
+      progressBps: Number(summary.progressBps ?? (graduated ? 10_000 : 0)),
+      marketCapLamports: bnStr(summary.marketCap),
+      buyPriceLamportsPerToken: bnStr(summary.buyPricePerToken),
+      sellPriceLamportsPerToken: bnStr(summary.sellPricePerToken),
+      realSolReserves: bnStr(summary.realSolReserves ?? curve.realSolReserves),
+      realTokenReserves: bnStr(summary.realTokenReserves ?? curve.realTokenReserves),
+      tokenTotalSupply: bnStr(curve.tokenTotalSupply),
+      creator: curve.creator ? curve.creator.toBase58() : null,
+    };
+  } catch (err) {
+    // Any other SPL mint (USDC, BONK, JUP, long-tail tokens) simply has no
+    // pump.fun bonding curve. That is a normal state, not an error: the coin
+    // page still prices and trades it through Jupiter. Only genuine RPC
+    // failures should surface.
+    if (isLikelyNotPumpCoin(err)) return null;
+    throw err;
+  }
 }
 
 /**
@@ -125,17 +135,37 @@ export function isLikelyNotPumpCoin(err: unknown): boolean {
   return false;
 }
 
-export function friendlyOnchainError(err: unknown, mint: string): string {
-  if (isLikelyNotPumpCoin(err)) {
-    return (
-      `This mint (${mint.slice(0, 4)}…${mint.slice(-4)}) does not look like a pump.fun bonding-curve token. ` +
-      `Double-check the address. Graduated (pump-amm) coins use the AMM endpoint, not the bonding-curve one.`
-    );
+/**
+ * True when the pump program can handle this mint right now — either a live
+ * bonding curve or a graduated pump-amm pool. Everything else (USDC, USDT,
+ * BONK, any SPL token) must trade through Jupiter.
+ */
+export async function isPumpTradable(
+  connection: Connection,
+  mint: string,
+): Promise<boolean> {
+  try {
+    const curve = await getPumpSdk(connection).fetchBondingCurve(new PublicKey(mint));
+    return curve != null;
+  } catch {
+    return false;
   }
-  return err instanceof Error ? err.message : String(err);
 }
 
-export async function quoteTrade(args: {
+export function friendlyOnchainError(err: unknown, mint: string): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  // Only rewrite genuine pump-account mismatches, and only when we know which
+  // mint we are talking about. Never hide slippage, balance or RPC errors.
+  if (mint && isLikelyNotPumpCoin(err) && !/slippage|0x1|insufficient|blockhash/i.test(msg)) {
+    return (
+      `This mint (${mint.slice(0, 4)}…${mint.slice(-4)}) is not a pump.fun bonding-curve token. ` +
+      `Buy and sell route through Jupiter automatically, so you can still trade it.`
+    );
+  }
+  return msg;
+}
+
+type QuoteArgs = {
   connection: Connection;
   mint: string;
   user?: PublicKey | null;
@@ -143,7 +173,37 @@ export async function quoteTrade(args: {
   solLamports?: BN;
   tokenAmountRaw?: BN;
   slippagePct: number;
-}): Promise<QuoteResult> {
+};
+
+const WRAPPED_SOL_MINT = "So11111111111111111111111111111111111111112";
+
+/**
+ * Quote any SPL mint. The pump program is tried first (bonding curve while the
+ * coin is live, pump-amm after graduation); anything it cannot price falls back
+ * to Jupiter. That is what makes every token in the wallet buyable/sellable
+ * instead of failing with "not a pump.fun bonding-curve token".
+ */
+export async function quoteTrade(args: QuoteArgs): Promise<QuoteResult> {
+  if (args.side === "buy" && (args.solLamports ?? new BN(0)).lten(0)) {
+    throw new Error("Enter a SOL amount greater than 0.");
+  }
+  if (args.side === "sell" && (args.tokenAmountRaw ?? new BN(0)).lten(0)) {
+    throw new Error("Enter a token amount greater than 0.");
+  }
+  try {
+    return await quotePumpTrade(args);
+  } catch (pumpErr) {
+    try {
+      return await quoteJupiterTrade(args);
+    } catch {
+      // Jupiter has no route either — surface the pump-side detail.
+      throw pumpErr;
+    }
+  }
+}
+
+/** Pump program only: bonding curve or pump-amm. Throws for every other mint. */
+async function quotePumpTrade(args: QuoteArgs): Promise<QuoteResult> {
   const sdk = getPumpSdk(args.connection);
   const mintPk = new PublicKey(args.mint);
   const user = args.user ?? DUMMY_USER;
@@ -266,6 +326,40 @@ export async function quoteTrade(args: {
     progressBps,
     marketCapLamports,
     notes,
+  };
+}
+
+async function quoteJupiterTrade(args: QuoteArgs): Promise<QuoteResult> {
+  const buy = args.side === "buy";
+  const amountRaw = (buy ? args.solLamports : args.tokenAmountRaw) ?? new BN(0);
+  const quote = await fetchJupiterQuote({
+    inputMint: buy ? WRAPPED_SOL_MINT : args.mint,
+    outputMint: buy ? args.mint : WRAPPED_SOL_MINT,
+    amountRaw: amountRaw.toString(),
+    slippageBps: ammSlippageBps(args.slippagePct),
+    swapMode: "ExactIn",
+    taker: args.user?.toBase58(),
+  });
+  if (quote.errorMessage) {
+    throw new Error(`Jupiter could not route this swap: ${quote.errorMessage}`);
+  }
+  if (!quote.outAmount || new BN(quote.outAmount).lten(0)) {
+    throw new Error("Jupiter returned no route for this token.");
+  }
+  return {
+    side: args.side,
+    venue: "jupiter",
+    solLamports: buy ? amountRaw.toString() : quote.outAmount,
+    tokenAmountRaw: buy ? quote.outAmount : amountRaw.toString(),
+    feesLamports: "0",
+    priceImpactBps: quote.priceImpactPct
+      ? Math.round(Number(quote.priceImpactPct) * 100)
+      : null,
+    slippagePct: args.slippagePct,
+    graduated: false,
+    progressBps: null,
+    marketCapLamports: null,
+    notes: ["Routed through Jupiter (no pump.fun bonding curve / pump-amm pool)."],
   };
 }
 

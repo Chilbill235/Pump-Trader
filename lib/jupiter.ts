@@ -26,7 +26,6 @@ import {
   type Connection,
 } from "@solana/web3.js";
 import type { WalletContextState } from "@solana/wallet-adapter-react";
-import { friendlyOnchainError } from "./sdk";
 
 const DEFAULT_SLIPPAGE_BPS = 500;
 
@@ -263,7 +262,7 @@ async function broadcastAndConfirm(
       });
     }
   } catch (err) {
-    throw new Error(friendlyOnchainError(err, ""));
+    throw new Error(err instanceof Error ? err.message : String(err));
   }
   const conf = await connection.confirmTransaction(signature, "confirmed");
   if (conf.value.err) {
@@ -388,7 +387,7 @@ export async function jupiterSimulateAndSend(args: {
       throw new Error(`Transaction confirmed but failed: ${JSON.stringify(conf.value.err)}`);
     }
   } catch (err) {
-    throw new Error(friendlyOnchainError(err, args.quote.outputMint));
+    throw new Error(err instanceof Error ? err.message : String(err));
   }
 
   return { signature, quote: args.quote };

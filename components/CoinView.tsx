@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { PUMP_FUN_COIN, SOLSCAN_TOKEN } from "@/lib/constants";
 import { compactNumber, formatUsd, lamportsToSol, shortenAddress } from "@/lib/format";
 import { friendlyOnchainError, fetchCoinOnchain } from "@/lib/sdk";
+import { fetchJupiterUsdPrice } from "@/lib/jupiter";
 import type { CoinOnchain, PumpCoin } from "@/lib/types";
 import { CoinImage } from "./CoinImage";
 import { CopyButton } from "./CopyButton";
@@ -21,6 +22,7 @@ export function CoinView({ mint }: { mint: string }) {
   const [onchain, setOnchain] = useState<CoinOnchain | null>(null);
   const [onchainErr, setOnchainErr] = useState<string | null>(null);
   const [solUsd, setSolUsd] = useState<number | null>(null);
+  const [jupUsd, setJupUsd] = useState<number | null>(null);
   const [tradeOpen, setTradeOpen] = useState(false);
   const [isNarrow, setIsNarrow] = useState(false);
   const { holdings } = useWalletData();
@@ -98,6 +100,18 @@ export function CoinView({ mint }: { mint: string }) {
     };
   }, [connection, mint]);
 
+  useEffect(() => {
+    let cancelled = false;
+    fetchJupiterUsdPrice([mint])
+      .then((prices) => {
+        if (!cancelled) setJupUsd(prices[mint] ?? null);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [mint]);
+
   const name = meta?.name ?? "Unknown token";
   const symbol = meta?.symbol ?? "???";
   const mcapSol = onchain ? Number(lamportsToSol(new BN(onchain.marketCapLamports))) : meta?.marketCapSol ?? null;
@@ -158,12 +172,25 @@ export function CoinView({ mint }: { mint: string }) {
                       : "border-neon/40 bg-neon/10 text-neon"
                   }`}
                 >
-                  {onchain?.graduated ? "GRADUATED · PUMP AMM" : "BONDING CURVE"}
+                  {onchain?.graduated
+                    ? "GRADUATED · PUMP AMM"
+                    : onchain
+                      ? "BONDING CURVE"
+                      : "SPL TOKEN · JUPITER"}
                 </span>
               </div>
 
               <div className="mt-4 grid grid-cols-2 gap-2 sm:gap-3 md:grid-cols-4">
-                <Stat label="Price (buy)" value={onchain ? `${lamportsToSol(new BN(onchain.buyPriceLamportsPerToken), 9)} SOL` : "—"} />
+                <Stat
+                  label="Price"
+                  value={
+                    onchain
+                      ? `${lamportsToSol(new BN(onchain.buyPriceLamportsPerToken), 9)} SOL`
+                      : jupUsd != null
+                        ? formatUsd(jupUsd)
+                        : "—"
+                  }
+                />
                 <Stat
                   label="Market cap"
                   value={formatUsd(mcapUsd)}
@@ -197,6 +224,11 @@ export function CoinView({ mint }: { mint: string }) {
               {onchainErr ? (
                 <p className="mt-3 rounded border border-danger/30 bg-danger/5 px-2 py-1 font-mono text-xs text-danger">
                   On-chain: {onchainErr}
+                </p>
+              ) : null}
+              {!onchain && !onchainErr ? (
+                <p className="mt-3 rounded border border-info/30 bg-info/5 px-2 py-1 font-mono text-xs text-info">
+                  Not a pump.fun coin. Buy and sell route through Jupiter.
                 </p>
               ) : null}
               {metaErr ? (
@@ -252,13 +284,13 @@ function TokenFacts({ mint, onchain }: { mint: string; onchain: CoinOnchain | nu
       </div>
       <dl className="grid grid-cols-2 gap-2 font-mono text-xs sm:grid-cols-3">
         <Row k="Mint" v={shortenAddress(mint, 4, 4)} mono />
-        <Row k="Source" v="pump.fun" mono />
+        <Row k="Source" v={onchain ? "pump.fun" : "Jupiter"} mono />
         <Row k="Decimals" v={onchain ? "6" : "—"} mono />
         <Row k="Creator" v={onchain?.creator ? shortenAddress(onchain.creator, 4, 4) : "—"} mono />
         <Row
           k="Status"
-          v={onchain?.graduated ? "Graduated" : "Bonding curve"}
-          accent={onchain?.graduated ? "warn" : "neon"}
+          v={onchain ? (onchain.graduated ? "Graduated" : "Bonding curve") : "SPL token"}
+          accent={onchain ? (onchain.graduated ? "warn" : "neon") : "info"}
         />
         <Row k="Reserves" v={onchain ? `${lamportsToSol(new BN(onchain.realTokenReserves), 6)}` : "—"} mono />
       </dl>

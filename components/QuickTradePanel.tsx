@@ -7,12 +7,11 @@ import { Connection } from "@solana/web3.js";
 import { SOLSCAN_TX, TOKEN_DECIMALS } from "@/lib/constants";
 import { lamportsToSol, shortenAddress, tokensToUi, uiToTokens } from "@/lib/format";
 import { upsertPositionFromFill } from "@/lib/positions";
-import { friendlyOnchainError, isLikelyNotPumpCoin, quoteTrade } from "@/lib/sdk";
+import { friendlyOnchainError, isLikelyNotPumpCoin, isPumpTradable, quoteTrade } from "@/lib/sdk";
 import { simulateAndSend } from "@/lib/trade";
 import {
   MIN_BUY_SOL,
   MIN_SOL_RESERVED_FOR_FEES,
-  MIN_TRADE_USD,
   validateAnyTokenAmount,
   validateBuyAmount,
   validateSellAmount,
@@ -26,12 +25,11 @@ import { formatSol, formatToken, formatUsd, setSolUsdPrice } from "@/lib/currenc
 import {
   fetchJupiterQuote,
   fetchJupiterUsdPrice,
-  getKnownTokenMeta,
   jupiterSimulateAndSend,
   shortTokenLabel,
   type JupiterQuote,
 } from "@/lib/jupiter";
-import { fetchMintDecimals, getSolUsd } from "@/lib/token-value";
+import { fetchMintDecimals } from "@/lib/token-value";
 import { computeTradePlan } from "@/lib/risk-sizing";
 import { useWalletData } from "./WalletDataProvider";
 import type { WalletToken } from "@/lib/portfolio";
@@ -100,19 +98,18 @@ function classifyError(raw: string): ErrorHint {
       detail: `Wallet has ${have} SOL but this trade needs ~${need} SOL (size + ~${MIN_SOL_RESERVED_FOR_FEES} SOL for rent + fees).`,
       fixes: [
         `Top up the wallet by at least ${(Number(need) - Number(have)).toFixed(4)} SOL.`,
-        `Lower the trade size (app minimum is $${MIN_TRADE_USD.toFixed(2)} USD).`,
+        "Lower the trade size so the buy fits the wallet balance.",
         `Sell an existing position to free up SOL.`,
       ],
     };
   }
   if (lower.includes("pool account not found") || lower.includes("doesn't look like a pump.fun")) {
     return {
-      title: "Not a pump.fun bonding-curve token",
+      title: "Pump pool not found",
       detail: raw,
       fixes: [
-        "Double-check the mint address from pump.fun.",
-        "If the coin graduated to pump-amm, use the AMM tab instead.",
-        "Use the search box on Markets to find the right mint.",
+        "Retry — the trade routes through Jupiter automatically.",
+        "Double-check the mint address you pasted.",
       ],
     };
   }
@@ -142,9 +139,8 @@ function classifyError(raw: string): ErrorHint {
       title: "Trade size too small",
       detail: raw,
       fixes: [
-        `App minimum is $${MIN_TRADE_USD.toFixed(2)} USD per trade.`,
         `On-chain minimum is ${MIN_BUY_SOL} SOL on pump.fun's bonding curve.`,
-        "Raise the size, or trade on pump-amm if the coin graduated.",
+        "Raise the size, or pay with a token that routes through Jupiter (no minimum).",
       ],
     };
   }
@@ -310,44 +306,15 @@ export function QuickTradePanel(props: Props) {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      try {
-        const known = getKnownTokenMeta(props.mint);
-        if (known) {
-          const nonPumpSymbols = new Set(["SOL", "USDC", "USDT", "wBTC", "ETH", "BNB", "MATIC", "AVAX", "RAY", "ORCA", "Jito"]);
-          if (nonPumpSymbols.has(known.symbol.toUpperCase())) {
-            if (!cancelled) setPumpSupported(false);
-            return;
-          }
-        }
-        const probe = await quoteTrade({
-          connection,
-          mint: props.mint,
-          user: wallet.publicKey ?? null,
-          side: "sell",
-          tokenAmountRaw: new BN(1),
-          slippagePct: settings.slippagePct,
-        });
-        if (!cancelled) {
-          setPumpSupported(true);
-          setQuote((q) =>
-            q && q.venue !== "jupiter"
-              ? { ...q, graduated: probe.graduated, venue: probe.venue }
-              : q,
-          );
-        }
-      } catch (err) {
-        if (cancelled) return;
-        if (isPumpTokenError(err)) {
-          setPumpSupported(false);
-        } else {
-          setPumpSupported(null);
-        }
-      }
+      // Ask the chain, not a hardcoded ticker list: a bonding curve means the
+      // pump program can handle it, no curve means Jupiter handles it.
+      const supported = await isPumpTradable(connection, props.mint);
+      if (!cancelled) setPumpSupported(supported);
     })();
     return () => {
       cancelled = true;
     };
-  }, [connection, props.mint, wallet.publicKey, settings.slippagePct]);
+  }, [connection, props.mint]);
 
   // Track input mint decimals and balance
   useEffect(() => {
@@ -427,24 +394,14 @@ export function QuickTradePanel(props: Props) {
       // token for it. We dispatch based on which venue we'll actually use.
       const usePump = pumpSupported !== false && inMint === SOL_MINT;
       if (usePump) {
+        // Pump curves have a hard on-chain minimum, not a USD minimum: a tiny
+        // SOL amount is allowed and simply buys that fraction of the coin.
         const v = validateBuyAmount(amount);
         if (!v.ok || !v.lamports) throw new Error(v.error ?? "Invalid SOL amount.");
-        // $1 USD floor for any trade.
-        if (solPrice != null && Number.isFinite(solPrice) && solPrice > 0) {
-          const usd = (Number(v.lamports.toString()) / 1e9) * solPrice;
-          if (usd < MIN_TRADE_USD) {
-            throw new Error(
-              `Minimum trade size is $${MIN_TRADE_USD.toFixed(2)} USD (~${(MIN_TRADE_USD / solPrice).toFixed(4)} SOL at $${solPrice.toFixed(2)}/SOL).`,
-            );
-          }
-        }
         return { inRaw: v.lamports };
       }
       const v = validateAnyTokenAmount(amount, inDecimals);
       if (!v.ok || !v.raw) throw new Error(v.error ?? "Invalid amount.");
-      // $1 USD floor for any trade. We need the USD price of the *input* mint.
-      // Fetch it lazily; if the price is unknown we let the user proceed and
-      // surface the check in the quote step instead of blocking here.
       return { inRaw: v.raw };
     }
     const v = validateSellAmount(amount, outDecimals);
@@ -456,82 +413,52 @@ export function QuickTradePanel(props: Props) {
     setBusy(true);
     setErrorInfo(null);
     setReceipt(null);
-    let pumpFailureReason = "";
     try {
       const parsed = parsedAmounts();
       const outSymbol = symbol;
-      const known = getKnownTokenMeta(props.mint);
-      const isKnownNonPump = known
-        ? ["SOL", "USDC", "USDT", "WBTC", "ETH", "BNB", "MATIC", "AVAX", "RAY", "ORCA", "JITO"].includes(
-            known.symbol.toUpperCase(),
-          )
-        : false;
-      const tryPump = pumpSupported !== false && inMint === SOL_MINT && !isKnownNonPump;
-      if (tryPump) {
-        try {
-          if (side === "buy") {
-            const q = await quoteTrade({
-              connection,
-              mint: props.mint,
-              user: wallet.publicKey,
-              side,
-              solLamports: parsed.inRaw,
-              slippagePct: settings.slippagePct,
-            });
-            setQuote({
-              venue: q.venue,
-              inMint: SOL_MINT,
-              inSymbol: "SOL",
-              inDecimals: 9,
-              inAmountRaw: parsed.inRaw.toString(),
-              outMint: props.mint,
-              outSymbol,
-              outDecimals,
-              outAmountRaw: q.tokenAmountRaw,
-              priceImpactPct: q.priceImpactBps == null ? null : q.priceImpactBps / 100,
-              feesLamports: q.feesLamports,
-              usdValue: solPrice != null ? Number(lamportsToSol(parsed.inRaw)) * solPrice : null,
-              notes: q.notes,
-              graduated: q.graduated,
-            });
-            return;
-          }
-          const q = await quoteTrade({
-            connection,
-            mint: props.mint,
-            user: wallet.publicKey,
-            side,
-            tokenAmountRaw: parsed.inRaw,
-            slippagePct: settings.slippagePct,
-          });
-          setQuote({
-            venue: q.venue,
-            inMint: props.mint,
-            // On a sell the input asset is the coin itself, not the pay-with token.
-            inSymbol: symbol,
-            inDecimals: outDecimals,
-            inAmountRaw: parsed.inRaw.toString(),
-            outMint: SOL_MINT,
-            outSymbol: "SOL",
-            outDecimals: 9,
-            outAmountRaw: q.solLamports,
-            priceImpactPct: q.priceImpactBps == null ? null : q.priceImpactBps / 100,
-            feesLamports: q.feesLamports,
-            usdValue: solPrice != null ? Number(lamportsToSol(new BN(q.solLamports))) * solPrice : null,
-            notes: q.notes,
-            graduated: q.graduated,
-          });
-          return;
-        } catch (err) {
-          const pumpErr = err instanceof Error ? err.message : String(err);
-          if (pumpSupported === true && !isPumpTokenError(err)) {
-            throw new Error(friendlyOnchainError(err, props.mint));
-          }
-          pumpFailureReason = pumpErr;
-          setPumpSupported(false);
-        }
+      // SOL-input buys and every sell try the pump program first (bonding
+      // curve or pump-amm); quoteTrade itself falls back to Jupiter for any
+      // other SPL mint. Non-SOL buys always go through Jupiter.
+      const usePumpQuote = side === "sell" || inMint === SOL_MINT;
+      if (usePumpQuote) {
+        const q = await quoteTrade({
+          connection,
+          mint: props.mint,
+          user: wallet.publicKey,
+          side,
+          ...(side === "buy"
+            ? { solLamports: parsed.inRaw }
+            : { tokenAmountRaw: parsed.inRaw }),
+          slippagePct: settings.slippagePct,
+        });
+        if (q.venue === "jupiter") setPumpSupported(false);
+        setQuote({
+          venue: q.venue,
+          inMint: side === "buy" ? SOL_MINT : props.mint,
+          // On a sell the input asset is the coin itself, not the pay-with token.
+          inSymbol: side === "buy" ? "SOL" : symbol,
+          inDecimals: side === "buy" ? 9 : outDecimals,
+          inAmountRaw: parsed.inRaw.toString(),
+          outMint: side === "buy" ? props.mint : SOL_MINT,
+          outSymbol: side === "buy" ? outSymbol : "SOL",
+          outDecimals: side === "buy" ? outDecimals : 9,
+          outAmountRaw: side === "buy" ? q.tokenAmountRaw : q.solLamports,
+          priceImpactPct: q.priceImpactBps == null ? null : q.priceImpactBps / 100,
+          feesLamports: q.feesLamports,
+          usdValue:
+            side === "buy"
+              ? solPrice != null
+                ? Number(lamportsToSol(parsed.inRaw)) * solPrice
+                : null
+              : solPrice != null
+                ? Number(lamportsToSol(new BN(q.solLamports))) * solPrice
+                : null,
+          notes: q.notes,
+          graduated: q.graduated,
+        });
+        return;
       }
-      // Jupiter path (always available)
+      // Jupiter path (non-SOL input)
       const jupQuote = await jupQuoteFor(parsed.inRaw);
       const outMint = side === "buy" ? props.mint : SOL_MINT;
       const outSymbolResolved = side === "buy" ? symbol : "SOL";
@@ -566,9 +493,8 @@ export function QuickTradePanel(props: Props) {
       });
     } catch (err) {
       const rawErr = err instanceof Error ? err.message : String(err);
-      const combined = pumpFailureReason ? `${rawErr} (pump path: ${pumpFailureReason})` : rawErr;
       setQuote(null);
-      setErrorInfo(classifyError(combined));
+      setErrorInfo(classifyError(rawErr));
     } finally {
       setBusy(false);
     }
@@ -601,43 +527,6 @@ export function QuickTradePanel(props: Props) {
     setErrorInfo(null);
     try {
       const parsed = parsedAmounts();
-      // $1 USD minimum gate, applied to both pump and Jupiter. Uses the
-      // current SOL price for SOL input; for non-SOL input we look up the
-      // mint's USD price.
-      {
-        const usdPrice = solPrice ?? (await getSolUsd());
-        if (usdPrice != null && Number.isFinite(usdPrice) && usdPrice > 0) {
-          let usd: number | null = null;
-          if (side === "buy") {
-            if (inMint === SOL_MINT) {
-              usd = (Number(parsed.inRaw.toString()) / 1e9) * usdPrice;
-            } else {
-              const prices = await fetchJupiterUsdPrice([inMint]);
-              const p = prices[inMint];
-              if (p != null && Number.isFinite(p) && p > 0) {
-                const ui = Number(tokensToUi(parsed.inRaw, inDecimals));
-                usd = ui * p;
-              }
-            }
-          } else {
-            // Sell: we know the output SOL value is approx the inAmount's USD
-            // divided by SOL/USD. The trade is meaningful only if the position
-            // is worth at least $1 to begin with.
-            const ui = Number(tokensToUi(parsed.inRaw, outDecimals));
-            const known = getKnownTokenMeta(props.mint);
-            const p =
-              known?.symbol === "USDC" || known?.symbol === "USDT"
-                ? 1
-                : (await fetchJupiterUsdPrice([props.mint]))[props.mint] ?? null;
-            if (p != null && Number.isFinite(p) && p > 0) usd = ui * p;
-          }
-          if (usd != null && usd < MIN_TRADE_USD) {
-            throw new Error(
-              `Minimum trade size is $${MIN_TRADE_USD.toFixed(2)} USD. This trade is ≈ $${usd.toFixed(2)}.`,
-            );
-          }
-        }
-      }
       // Pre-flight SOL balance (only relevant for SOL input or pump program ATA rent).
       if (side === "buy" && !settings.simulateMode && wallet.publicKey && inMint === SOL_MINT) {
         const lamports = parsed.inRaw;
@@ -651,7 +540,9 @@ export function QuickTradePanel(props: Props) {
           throw new Error(`Insufficient SOL: wallet has ${have} SOL, trade needs ~${want} SOL.`);
         }
       }
-      const tryPump = pumpSupported !== false && inMint === SOL_MINT && quote?.venue !== "jupiter";
+      // The quote already resolved the venue: pump quotes (curve or pump-amm)
+      // execute through the pump program, everything else through Jupiter.
+      const tryPump = quote?.venue !== "jupiter";
       let result: { receipt: { signature: string | null; simulated: boolean; paper: boolean; side: "buy" | "sell"; mint: string; solLamports: string; tokenAmountRaw: string }; quote: { solLamports: string; tokenAmountRaw: string; feesLamports: string; priceImpactBps: number | null; venue: Venue; graduated: boolean } } | null = null;
       if (tryPump) {
         try {
@@ -676,10 +567,12 @@ export function QuickTradePanel(props: Props) {
         if (settings.simulateMode) {
           // paper fill
           const q = await jupQuoteFor(parsed.inRaw);
+          // A sell swaps the coin itself, not the pay-with token, so value the
+          // input by the mint actually being sold.
           const solEquivalentLamports = await computeSolEquivalentLamports(
             connection,
             side,
-            inMint,
+            side === "buy" ? inMint : props.mint,
             parsed.inRaw,
             q.outAmount,
             solPrice,
@@ -714,11 +607,12 @@ export function QuickTradePanel(props: Props) {
           });
           // For Jupiter buys paid in non-SOL, the "solLamports" cost in the
           // local position ledger should still be the SOL-equivalent value so
-          // the PnL math (cost → SOL value) is consistent.
+          // the PnL math (cost → SOL value) is consistent. A sell swaps the
+          // coin itself, so value the input by the mint actually being sold.
           const solEquivalentLamports = await computeSolEquivalentLamports(
             connection,
             side,
-            inMint,
+            side === "buy" ? inMint : props.mint,
             parsed.inRaw,
             q.outAmount,
             solPrice,
@@ -749,7 +643,11 @@ export function QuickTradePanel(props: Props) {
         prev
           ? {
               ...prev,
-              outAmountRaw: result!.quote.tokenAmountRaw,
+              // A sell receives SOL; a buy receives tokens.
+              outAmountRaw:
+                side === "buy"
+                  ? result!.quote.tokenAmountRaw
+                  : result!.quote.solLamports,
               venue: result!.quote.venue,
             }
           : prev,
@@ -837,6 +735,38 @@ export function QuickTradePanel(props: Props) {
       : quote?.venue === "pump-amm"
         ? "pump-amm"
         : "pump.fun bonding curve";
+
+  // Human-readable rate + worst-case output for the quote summary.
+  const quoteRate = useMemo(() => {
+    if (!quote) return null;
+    const inUi = Number(tokensToUi(new BN(quote.inAmountRaw), quote.inDecimals));
+    const outUi = Number(tokensToUi(new BN(quote.outAmountRaw), quote.outDecimals));
+    if (!(inUi > 0) || !(outUi > 0)) return null;
+    return { inUi, outUi, perIn: outUi / inUi };
+  }, [quote]);
+
+  const rateLabel = useMemo(() => {
+    if (!quoteRate || !quote) return null;
+    if (side === "buy") {
+      const perSol = quoteRate.perIn;
+      const digits = perSol >= 1000 ? 0 : perSol >= 1 ? 2 : 6;
+      return `1 SOL ≈ ${perSol.toLocaleString(undefined, { maximumFractionDigits: digits })} ${quote.outSymbol}`;
+    }
+    const perToken = quoteRate.perIn;
+    const usd = solPrice != null ? perToken * solPrice : null;
+    return `1 ${quote.inSymbol} ≈ ${perToken < 0.0001 ? perToken.toExponential(2) : perToken.toFixed(6)} SOL${
+      usd != null ? ` ($${usd < 0.01 ? usd.toExponential(2) : usd.toFixed(4)})` : ""
+    }`;
+  }, [quoteRate, quote, side, solPrice]);
+
+  const minReceivedLabel = useMemo(() => {
+    if (!quote) return null;
+    const factor = Math.max(0, 1 - settings.slippagePct / 100);
+    const min = new BN(quote.outAmountRaw).muln(Math.round(factor * 10_000)).divn(10_000);
+    return side === "buy"
+      ? `${tokensToUi(min, quote.outDecimals)} ${quote.outSymbol}`
+      : `${lamportsToSol(min)} SOL`;
+  }, [quote, side, settings.slippagePct]);
 
   // Find the holding for the current token we're selling (sell side).
   const holdingTokenAmount = useMemo(() => {
@@ -1312,14 +1242,24 @@ export function QuickTradePanel(props: Props) {
           </dd>
           <dt className="text-mute">Slippage</dt>
           <dd className="text-right text-white">{settings.slippagePct}%</dd>
+          {quoteRate ? (
+            <>
+              <dt className="text-mute">Rate</dt>
+              <dd className="truncate text-right text-white" title={rateLabel ?? undefined}>
+                {rateLabel}
+              </dd>
+              <dt className="text-mute">Min received</dt>
+              <dd className="text-right text-white">{minReceivedLabel}</dd>
+            </>
+          ) : null}
         </dl>
       ) : !insufficientBalance && isValidAmount ? (
         <p className="mb-3 rounded-md border border-dashed border-line bg-ink-850 p-2.5 text-center font-mono text-[11px] text-mute">
           {side === "buy"
             ? inMint === SOL_MINT && pumpSupported !== false
-              ? `Tap Get quote to fetch live pricing. Min $${MIN_TRADE_USD.toFixed(2)} USD (~${solPrice ? (MIN_TRADE_USD / solPrice).toFixed(4) : "0.0001"} SOL).`
-              : `Tap Get quote to fetch live pricing. Min $${MIN_TRADE_USD.toFixed(2)} USD. Routes through Jupiter.`
-            : `Tap Get quote to fetch live pricing. Min $${MIN_TRADE_USD.toFixed(2)} USD.`}
+              ? "Tap Get quote to fetch live pricing (pump.fun curve, pump-amm, or Jupiter)."
+              : "Tap Get quote to fetch live pricing. Routes through Jupiter."
+            : "Tap Get quote to fetch live pricing."}
         </p>
       ) : null}
 

@@ -5,7 +5,7 @@ import { useAccounts } from "./AccountsProvider";
 import { isAccountsCapable } from "@/lib/accounts";
 import { ConfirmDialog } from "./ConfirmDialog";
 
-type Mode = "create" | "unlock";
+type Mode = "create" | "unlock" | "cloud";
 
 function pinStrength(pin: string): { score: 0 | 1 | 2 | 3 | 4; label: string; color: string } {
   if (pin.length === 0) return { score: 0, label: "empty", color: "bg-ink-700" };
@@ -20,7 +20,8 @@ function pinStrength(pin: string): { score: 0 | 1 | 2 | 3 | 4; label: string; co
 }
 
 export function LoginScreen() {
-  const { capable, accounts, create, unlock, ready, remove } = useAccounts();
+  const { capable, accounts, create, unlock, ready, remove, cloudReady, cloudUnlock } =
+    useAccounts();
   const [mode, setMode] = useState<Mode>("create");
   const [username, setUsername] = useState("");
   const [pin, setPin] = useState("");
@@ -49,7 +50,7 @@ export function LoginScreen() {
   }, [ready, accounts.length, hydratedOnce]);
 
   useEffect(() => {
-    if (mode === "create") {
+    if (mode === "create" || mode === "cloud") {
       setTimeout(() => usernameRef.current?.focus(), 50);
     } else {
       setTimeout(() => pinRef.current?.focus(), 50);
@@ -101,6 +102,18 @@ export function LoginScreen() {
           setPin("");
           setConfirmPin("");
         }
+      } else if (mode === "cloud") {
+        if (username.trim().length < 2) {
+          setError("Enter the username you used on the other device.");
+          return;
+        }
+        if (pin.length < 4) {
+          setError("PIN must be at least 4 characters.");
+          return;
+        }
+        const r = await cloudUnlock({ username: username.trim(), pin });
+        if (!r.ok) setError(r.error);
+        else setPin("");
       } else {
         if (!selectedId) {
           setError("Pick an account first.");
@@ -119,6 +132,31 @@ export function LoginScreen() {
   const deleteAccount =
     deleteTarget ? existingAccounts.find((a) => a.id === deleteTarget) ?? null : null;
 
+  const features = [
+    {
+      icon: "◆",
+      title: "Fee-aware position sizing",
+      desc: "Size after ATA rent, priority fees and price impact — not before.",
+    },
+    {
+      icon: "◎",
+      title: "Every token tradable",
+      desc: "Pump curve, pump-amm and Jupiter routing in one panel.",
+    },
+    {
+      icon: "↯",
+      title: "Live risk stack",
+      desc: "TP/SL, trailing stops, loss caps and a bot that respects them.",
+    },
+    {
+      icon: "☁",
+      title: "Encrypted backup",
+      desc: cloudReady
+        ? "PIN-wrapped vault and AES-GCM snapshots stored in Neon."
+        : "Local-first. Add DATABASE_URL to turn on cloud backup.",
+    },
+  ];
+
   return (
     <div className="relative grid min-h-screen place-items-center overflow-hidden bg-ink-950 px-4 py-8 text-zinc-100 app-backdrop">
       <div
@@ -133,22 +171,53 @@ export function LoginScreen() {
         aria-hidden
         className="pointer-events-none absolute inset-0 grid-bg opacity-30"
       />
-      <div className="relative w-full max-w-md space-y-4">
-        <div className="text-center">
+      <div className="relative grid w-full max-w-5xl gap-6 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:gap-10">
+        <section className="space-y-5 text-center lg:text-left">
           <p className="inline-flex items-center gap-2 rounded-full border border-neon/30 bg-neon/5 px-3 py-1 font-mono text-[10px] uppercase tracking-widest text-neon">
             <span className="inline-block h-1.5 w-1.5 rounded-full bg-neon live-pulse" />
-            Local · Encrypted · No server
+            Local-first · PIN-encrypted · Optional cloud
           </p>
-          <h1 className="mt-3 text-2xl font-semibold tracking-widest sm:text-3xl">
-            <span className="text-gradient">PUMP</span> <span className="text-white">TRADER</span>
-          </h1>
-          <p className="mx-auto mt-2 max-w-sm text-xs text-mute sm:text-sm">
-            Local multi-account dashboard. Everything is stored only in this browser. No server, no
-            account on a server. Each account gets its own positions, settings, bot, and history —
-            one account cannot read or stop another.
-          </p>
-        </div>
+          <div>
+            <h1 className="text-4xl font-semibold tracking-[0.16em] sm:text-5xl">
+              <span className="text-gradient">PUMP</span>{" "}
+              <span className="text-white">TRADER</span>
+            </h1>
+            <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-mute lg:mx-0">
+              A fee-aware pump.fun terminal with a real risk stack. Each account keeps its own
+              positions, settings, bot and history — one account can never read or stop another.
+            </p>
+          </div>
+          <ul className="mx-auto grid max-w-md gap-2 text-left sm:grid-cols-2 lg:mx-0 lg:max-w-none lg:grid-cols-1">
+            {features.map((f) => (
+              <li
+                key={f.title}
+                className="flex items-start gap-2.5 rounded-lg border border-line/70 bg-ink-900/60 px-3 py-2"
+              >
+                <span aria-hidden className="mt-0.5 font-mono text-sm text-neon">
+                  {f.icon}
+                </span>
+                <span className="min-w-0">
+                  <span className="block font-mono text-[11px] font-semibold text-white">
+                    {f.title}
+                  </span>
+                  <span className="block text-[11px] leading-snug text-mute">{f.desc}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <div className="flex flex-wrap justify-center gap-1.5 lg:justify-start">
+            {["Pump curve", "Pump-AMM", "Jupiter", "Paper mode", "Mainnet"].map((tag) => (
+              <span
+                key={tag}
+                className="rounded-full border border-line bg-ink-850 px-2 py-0.5 font-mono text-[10px] uppercase tracking-widest text-mute"
+              >
+                {tag}
+              </span>
+            ))}
+          </div>
+        </section>
 
+        <div className="relative space-y-3">
         {existingAccounts.length > 0 ? (
           <div className="flex rounded-lg border border-line bg-ink-850 p-1 font-mono text-xs">
             <button
@@ -182,6 +251,25 @@ export function LoginScreen() {
           </div>
         ) : null}
 
+        {cloudReady ? (
+          <button
+            type="button"
+            onClick={() => {
+              setMode(
+                mode === "cloud"
+                  ? existingAccounts.length > 0
+                    ? "unlock"
+                    : "create"
+                  : "cloud",
+              );
+              setError(null);
+            }}
+            className="press flex w-full items-center justify-center gap-2 rounded-lg border border-info/40 bg-info/5 px-3 py-2 font-mono text-[11px] text-info hover:bg-info/10"
+          >
+            ☁ {mode === "cloud" ? "Back to local accounts" : "Restore from a cloud backup"}
+          </button>
+        ) : null}
+
         <form
           onSubmit={submit}
           className="relative space-y-3 overflow-hidden rounded-xl border border-line glass-strong p-4 shadow-2xl"
@@ -191,6 +279,27 @@ export function LoginScreen() {
             className="pointer-events-none absolute -top-16 -right-16 h-36 w-36 rounded-full bg-neon/10 blur-3xl"
           />
           <div className="relative space-y-3">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="font-mono text-[10px] uppercase tracking-widest text-neon">
+                {mode === "create"
+                  ? "New account"
+                  : mode === "cloud"
+                    ? "Cloud restore"
+                    : "Welcome back"}
+              </p>
+              <h2 className="mt-0.5 text-lg font-semibold text-white">
+                {mode === "create"
+                  ? "Create your account"
+                  : mode === "cloud"
+                    ? "Restore an encrypted account"
+                    : "Unlock your account"}
+              </h2>
+            </div>
+            <span className="rounded border border-line bg-ink-850 px-1.5 py-0.5 font-mono text-[10px] text-mute">
+              PIN
+            </span>
+          </div>
           {mode === "unlock" ? (
             <div className="space-y-2">
               <span className="block font-mono text-[10px] uppercase tracking-widest text-mute">Account</span>
@@ -224,9 +333,11 @@ export function LoginScreen() {
             </div>
           ) : null}
 
-          {mode === "create" ? (
+          {mode === "create" || mode === "cloud" ? (
             <label className="block">
-              <span className="block font-mono text-[10px] uppercase tracking-widest text-mute">Username</span>
+              <span className="block font-mono text-[10px] uppercase tracking-widest text-mute">
+                {mode === "cloud" ? "Cloud username" : "Username"}
+              </span>
               <input
                 ref={usernameRef}
                 value={username}
@@ -299,6 +410,11 @@ export function LoginScreen() {
             ) : null}
             {mode === "unlock" ? (
               <p className="mt-1 text-[11px] text-mute">Enter this account&apos;s PIN. After 15 minutes of inactivity the account auto-locks.</p>
+            ) : mode === "cloud" ? (
+              <p className="mt-1 text-[11px] text-mute">
+                Use the username and PIN from your other device. The PIN unlocks the encrypted
+                backup on this device — it is never sent anywhere.
+              </p>
             ) : null}
           </label>
 
@@ -361,6 +477,8 @@ export function LoginScreen() {
               </span>
             ) : mode === "create" ? (
               "Create account"
+            ) : mode === "cloud" ? (
+              "Restore & unlock"
             ) : (
               "Unlock"
             )}
@@ -401,9 +519,10 @@ export function LoginScreen() {
           </details>
         ) : null}
 
-        <p className="rounded-lg border border-warn/30 bg-warn/5 px-3 py-2 text-center text-[11px] text-warn">
-          Not financial advice. Most pump.fun coins go to zero. You are responsible for every trade.
-        </p>
+          <p className="rounded-lg border border-warn/30 bg-warn/5 px-3 py-2 text-center text-[11px] text-warn">
+            Not financial advice. Most pump.fun coins go to zero. You are responsible for every trade.
+          </p>
+        </div>
       </div>
 
       <ConfirmDialog

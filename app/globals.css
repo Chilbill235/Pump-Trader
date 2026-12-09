@@ -210,10 +210,16 @@ input[type="number"] {
   from { transform: translate3d(0, 0, 0); }
   to { transform: translate3d(-50%, 0, 0); }
 }
+.ticker-shell {
+  overflow: hidden;
+  /* Soft edges so the text fades in/out instead of hard-clipping. */
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 4%, #000 96%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 4%, #000 96%, transparent 100%);
+}
 .ticker {
   display: flex;
   width: max-content;
-  animation: ticker-scroll 68s linear infinite;
+  animation: ticker-scroll 40s linear infinite;
   will-change: transform;
   backface-visibility: hidden;
   transform: translateZ(0);
@@ -224,11 +230,19 @@ input[type="number"] {
   align-items: center;
   white-space: nowrap;
 }
-@media (hover: hover) {
-  .ticker:hover {
-    animation-play-state: paused;
-  }
+.ticker-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.8rem;
+  flex: 0 0 auto;
+  padding: 0 1.15rem;
+  white-space: nowrap;
 }
+.ticker-diamond {
+  font-size: 0.6em;
+  line-height: 1;
+}
+/* Never pause on hover: the status strip should keep moving like a marquee. */
 @media (prefers-reduced-motion: reduce) {
   .ticker {
     animation: none;

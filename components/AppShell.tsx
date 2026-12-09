@@ -533,22 +533,24 @@ function BotRunningStrip(props: {
     "PIPELINE LIVE",
     "TP / SL ARMED",
   ];
-  // Four repeats per group keep a single group wider than any viewport; the
-  // second group is identical, which is what makes -50% loop seamlessly.
+  // The track holds two identical groups. Translating exactly -50% of the
+  // track lands group two where group one started, so the loop is seamless at
+  // any width. Repeating the ticks inside each group keeps it wider than wide
+  // viewports, which is what avoids a blank gap mid-scroll.
   const group = [...ticks, ...ticks, ...ticks, ...ticks];
   return (
     <div className="relative overflow-hidden border-b border-neon/25 bg-gradient-to-r from-neon/[0.09] via-ink-950 to-neon/[0.09]">
-      <div aria-hidden className="overflow-hidden border-b border-neon/10">
-        <div className="ticker py-1.5">
+      <div aria-hidden className="ticker-shell border-b border-neon/10">
+        <div className="ticker py-2">
           {[0, 1].map((g) => (
             <div className="ticker-group" key={g}>
               {group.map((t, i) => (
                 <span
                   key={`${g}-${i}`}
-                  className="mx-3 inline-flex items-center gap-3 font-mono text-[10px] uppercase tracking-[0.28em] text-neon/30"
+                  className="ticker-item font-mono text-[10px] uppercase tracking-[0.28em] text-neon/70"
                 >
+                  <span className="ticker-diamond text-neon/30">◆</span>
                   {t}
-                  <span className="text-neon/15">◆</span>
                 </span>
               ))}
             </div>

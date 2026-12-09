@@ -70,6 +70,41 @@ export function SettingsView() {
     document.getElementById(`settings-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
+  /**
+   * Selecting a risk profile applies it immediately. The old flow required
+   * Calculate → Apply, so tapping a tab silently changed nothing and users
+   * walked away with the previous profile's limits.
+   */
+  function applyProfile(p: TuneProfile) {
+    setTuneProfile(p);
+    const result = autoTuneSettings(walletData.sol ?? 0, p, walletData.solUsd);
+    setTuneResult(result);
+    if (!result.ok) {
+      notify({
+        title: "Not enough balance to auto-tune",
+        body: result.rationale[0] ?? "Fund the wallet and retry.",
+        level: "warn",
+        category: "system",
+      });
+      return;
+    }
+    update(result.patch);
+    notify({
+      title: `${profileLabel(p).title} profile applied`,
+      body: "Position size, limits, slippage and TP/SL were recalculated for your balance.",
+      level: "success",
+      category: "system",
+    });
+  }
+
+  // Keep the preview honest as the balance moves, without re-applying behind
+  // the user's back on every price tick.
+  useEffect(() => {
+    if (!tuneResult) return;
+    setTuneResult(autoTuneSettings(walletData.sol ?? 0, tuneProfile, walletData.solUsd));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [walletData.sol, walletData.solUsd]);
+
   const testRpc = async () => {
     if (!/^https?:\/\//i.test(settings.rpcUrl)) {
       setRpcTest("fail");
@@ -343,7 +378,7 @@ export function SettingsView() {
                   <button
                     key={p}
                     type="button"
-                    onClick={() => setTuneProfile(p)}
+                    onClick={() => applyProfile(p)}
                     className={`press rounded-md border p-2 text-left transition-colors ${
                       active
                         ? "border-neon bg-neon/10"

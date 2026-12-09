@@ -11,7 +11,10 @@ import {
 } from "react";
 import {
   bumpIdleTimer,
+  findAccountByUsername,
   getActiveAccountId,
+  getStoredAccount,
+  importStoredAccount,
   isAccountsCapable,
   listAccounts,
   lockAccount,
@@ -21,6 +24,13 @@ import {
   unlockAccount,
   type AccountSummary,
 } from "@/lib/accounts";
+import {
+  cloudAvailable,
+  cloudFetchAccount,
+  cloudRegisterAccount,
+  cloudRestoreSnapshot,
+  cloudSyncAccount,
+} from "@/lib/cloud";
 type AccountsContext = {
   ready: boolean;
   capable: boolean;
@@ -32,6 +42,12 @@ type AccountsContext = {
   switchTo: (accountId: string) => void;
   lock: () => void;
   remove: (accountId: string) => void;
+  /** True when DATABASE_URL is configured and cloud backup is usable. */
+  cloudReady: boolean;
+  /** Unlock/restore an account that only exists in the cloud (new device). */
+  cloudUnlock: (
+    args: { username: string; pin: string },
+  ) => Promise<{ ok: true } | { ok: false; error: string }>;
 };
 
 const AccountsContext = createContext<AccountsContext | null>(null);
@@ -41,12 +57,14 @@ export function AccountsProvider({ children }: { children: ReactNode }) {
   const [capable, setCapable] = useState(false);
   const [accounts, setAccounts] = useState<AccountSummary[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [cloudReady, setCloudReady] = useState(false);
 
   useEffect(() => {
     setCapable(isAccountsCapable());
     setAccounts(listAccounts());
     setActiveId(getActiveAccountId());
     setHydrated(true);
+    void cloudAvailable().then(setCloudReady);
   }, []);
 
   useEffect(() => {
@@ -63,6 +81,14 @@ export function AccountsProvider({ children }: { children: ReactNode }) {
     const r = await createStoredAccount({ username, pin });
     if ("error" in r) return { ok: false, error: r.error };
     refresh();
+    // Best effort: publish the PIN-wrapped vault so another device can unlock
+    // this account, then push the first encrypted snapshot.
+    const stored = getStoredAccount(r.account.id);
+    if (stored) {
+      void cloudRegisterAccount(stored).then((res) => {
+        if (res.ok) void cloudSyncAccount(stored.id, stored.username);
+      });
+    }
     return { ok: true };
   }, [refresh]);
 
@@ -70,8 +96,42 @@ export function AccountsProvider({ children }: { children: ReactNode }) {
     const r = await unlockAccount({ accountId, pin });
     if ("error" in r) return { ok: false, error: r.error };
     refresh();
+    void cloudSyncAccount(r.account.id, r.account.username);
     return { ok: true };
   }, [refresh]);
+
+  const cloudUnlock = useCallback<AccountsContext["cloudUnlock"]>(
+    async ({ username, pin }) => {
+      const record = await cloudFetchAccount(username);
+      if (!record) {
+        return { ok: false, error: "No cloud backup found for that username." };
+      }
+      const local = findAccountByUsername(record.username);
+      const summary = local
+        ? { id: local.id }
+        : importStoredAccount({
+            id: record.id,
+            username: record.username,
+            createdAt: record.createdAt,
+            lastAt: Date.now(),
+            saltB64: record.saltB64,
+            iterations: record.iterations,
+            wrappedVaultB64: record.wrappedVaultB64,
+            wrapIvB64: record.wrapIvB64,
+          });
+      if (!summary) {
+        return { ok: false, error: "Could not install that cloud account." };
+      }
+      const r = await unlockAccount({ accountId: summary.id, pin });
+      if ("error" in r) return { ok: false, error: r.error };
+      // First unlock on a new device: pull the encrypted snapshot before the
+      // provider starts showing positions.
+      await cloudRestoreSnapshot(summary.id, record.username);
+      refresh();
+      return { ok: true };
+    },
+    [refresh],
+  );
 
   const switchTo = useCallback((accountId: string) => {
     // Lock first so we don't carry the previous vault key into a different account.
@@ -120,9 +180,12 @@ export function AccountsProvider({ children }: { children: ReactNode }) {
         // ignore
       }
     }
+    // Last chance to back up while the vault key is still in memory.
+    const current = accounts.find((a) => a.id === activeId);
+    if (activeId && current) void cloudSyncAccount(activeId, current.username);
     lockAccount();
     setActiveId(null);
-  }, [activeId]);
+  }, [activeId, accounts]);
 
   const remove = useCallback((accountId: string) => {
     removeStoredAccount(accountId);
@@ -152,6 +215,23 @@ export function AccountsProvider({ children }: { children: ReactNode }) {
     [accounts, activeId],
   );
 
+  // Background backup: every minute and whenever the tab is hidden, push an
+  // encrypted snapshot so positions/settings survive a cleared browser or a
+  // device switch.
+  useEffect(() => {
+    if (!cloudReady || !activeId || !activeAccount) return;
+    const sync = () => void cloudSyncAccount(activeId, activeAccount.username);
+    const id = setInterval(sync, 60_000);
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") sync();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [cloudReady, activeId, activeAccount]);
+
   const value = useMemo<AccountsContext>(
     () => ({
       ready: hydrated,
@@ -164,8 +244,23 @@ export function AccountsProvider({ children }: { children: ReactNode }) {
       switchTo,
       lock,
       remove,
+      cloudReady,
+      cloudUnlock,
     }),
-    [hydrated, capable, activeId, activeAccount, accounts, create, unlock, switchTo, lock, remove],
+    [
+      hydrated,
+      capable,
+      activeId,
+      activeAccount,
+      accounts,
+      create,
+      unlock,
+      switchTo,
+      lock,
+      remove,
+      cloudReady,
+      cloudUnlock,
+    ],
   );
 
   return <AccountsContext.Provider value={value}>{children}</AccountsContext.Provider>;

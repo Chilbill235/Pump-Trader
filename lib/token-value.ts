@@ -131,7 +131,9 @@ export async function quoteTokenToSol(args: {
         solLamports: solOut.toString(),
         usd: solUsd != null ? solUi * solUsd : null,
         fromOnchain: true,
-        isPumpCoin: true,
+        // quoteTrade already fell back to Jupiter when the pump program
+        // does not know this mint, so trust the venue it reports.
+        isPumpCoin: q.venue !== "jupiter",
       };
     }
   } catch (err) {

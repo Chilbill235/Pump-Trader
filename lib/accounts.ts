@@ -124,9 +124,35 @@ export function setActiveAccountId(id: string | null): void {
   }
 }
 
-function loadStoredAccount(id: string): StoredAccount | null {
+export function getStoredAccount(id: string): StoredAccount | null {
   const accounts = safeRead<StoredAccount[]>(ACCOUNTS_KEY, []);
   return accounts.find((a) => a.id === id) ?? null;
+}
+
+export function findAccountByUsername(username: string): StoredAccount | null {
+  const needle = username.trim().toLowerCase();
+  const accounts = safeRead<StoredAccount[]>(ACCOUNTS_KEY, []);
+  return accounts.find((a) => a.username.toLowerCase() === needle) ?? null;
+}
+
+/**
+ * Install an account record pulled from the cloud (new device, same PIN). The
+ * record already contains the PIN-wrapped vault key, so no PIN is stored here.
+ */
+export function importStoredAccount(record: StoredAccount): AccountSummary | null {
+  if (typeof window === "undefined") return null;
+  if (!record.id || !record.username || !record.saltB64 || !record.wrappedVaultB64) {
+    return null;
+  }
+  const existing = getStoredAccount(record.id);
+  if (!existing) saveStoredAccount(record);
+  const stored = existing ?? record;
+  return {
+    id: stored.id,
+    username: stored.username,
+    createdAt: stored.createdAt,
+    lastAt: stored.lastAt,
+  };
 }
 
 function saveStoredAccount(acc: StoredAccount): void {
@@ -262,7 +288,7 @@ export async function unlockAccount(args: {
   pin: string;
 }): Promise<{ account: AccountSummary } | { error: string }> {
   if (!isAccountsCapable()) return { error: "This browser does not support the required crypto APIs." };
-  const stored = loadStoredAccount(args.accountId);
+  const stored = getStoredAccount(args.accountId);
   if (!stored) return { error: "Account not found on this device." };
   const salt = fromB64(stored.saltB64);
   const kek = await deriveKek(args.pin, salt, stored.iterations);

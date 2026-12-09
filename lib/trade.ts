@@ -10,8 +10,11 @@ import {
 } from "@solana/web3.js";
 import type { WalletContextState } from "@solana/wallet-adapter-react";
 import BN from "bn.js";
-import { quoteTrade, buildTradeInstructions } from "./sdk";
+import { quoteTrade, buildTradeInstructions, isLikelyNotPumpCoin } from "./sdk";
+import { fetchJupiterQuote, jupiterSimulateAndSend } from "./jupiter";
 import type { QuoteResult, TradeReceipt, TradeSide } from "./types";
+
+const WRAPPED_SOL_MINT = "So11111111111111111111111111111111111111112";
 
 async function composeVersionedTx(args: {
   connection: Connection;
@@ -94,21 +97,82 @@ export async function simulateAndSend(args: {
     }
   }
 
-  const { ixs } = await buildTradeInstructions({
-    connection: args.connection,
-    mint: args.mint,
-    user,
-    side: args.side,
-    solLamports:
-      args.side === "buy"
-        ? args.solLamports
-        : new BN(quote.solLamports),
-    tokenAmountRaw:
-      args.side === "sell"
-        ? args.tokenAmountRaw
-        : new BN(quote.tokenAmountRaw),
-    slippagePct: args.slippagePct,
-  });
+  // Either the quote already resolved to Jupiter (any SPL token without a pump
+  // curve/pool), or building pump instructions failed because the curve
+  // closed. Both cases sign and land through Jupiter's aggregator.
+  const jupiterReceipt = async (): Promise<{ receipt: TradeReceipt; quote: QuoteResult }> => {
+    const buy = args.side === "buy";
+    const amountRaw = (buy ? args.solLamports : args.tokenAmountRaw) ?? new BN(0);
+    const jq = await fetchJupiterQuote({
+      inputMint: buy ? WRAPPED_SOL_MINT : args.mint,
+      outputMint: buy ? args.mint : WRAPPED_SOL_MINT,
+      amountRaw: amountRaw.toString(),
+      slippageBps: Math.round(args.slippagePct * 100),
+      swapMode: "ExactIn",
+      taker: user.toBase58(),
+    });
+    const { signature } = await jupiterSimulateAndSend({
+      connection: args.connection,
+      wallet: args.wallet,
+      quote: jq,
+      paper: false,
+    });
+    const routed: QuoteResult = {
+      side: args.side,
+      venue: "jupiter",
+      solLamports: buy ? amountRaw.toString() : jq.outAmount,
+      tokenAmountRaw: buy ? jq.outAmount : amountRaw.toString(),
+      feesLamports: "0",
+      priceImpactBps: jq.priceImpactPct
+        ? Math.round(Number(jq.priceImpactPct) * 100)
+        : null,
+      slippagePct: args.slippagePct,
+      graduated: false,
+      progressBps: null,
+      marketCapLamports: null,
+      notes: ["Routed through Jupiter."],
+    };
+    return {
+      quote: routed,
+      receipt: {
+        signature,
+        simulated: true,
+        paper: false,
+        side: args.side,
+        mint: args.mint,
+        solLamports: routed.solLamports,
+        tokenAmountRaw: routed.tokenAmountRaw,
+      },
+    };
+  };
+
+  if (quote.venue === "jupiter") {
+    return jupiterReceipt();
+  }
+
+  let ixs: TransactionInstruction[];
+  try {
+    ({ ixs } = await buildTradeInstructions({
+      connection: args.connection,
+      mint: args.mint,
+      user,
+      side: args.side,
+      solLamports:
+        args.side === "buy"
+          ? args.solLamports
+          : new BN(quote.solLamports),
+      tokenAmountRaw:
+        args.side === "sell"
+          ? args.tokenAmountRaw
+          : new BN(quote.tokenAmountRaw),
+      slippagePct: args.slippagePct,
+    }));
+  } catch (err) {
+    // The curve graduated between quote and build: Jupiter still has a route,
+    // so never dead-end an otherwise valid trade here.
+    if (!isLikelyNotPumpCoin(err)) throw err;
+    return jupiterReceipt();
+  }
 
 
   const { tx, blockhash, lastValidBlockHeight } = await composeVersionedTx({

@@ -23,7 +23,7 @@ Most memecoins go to zero. This is not financial advice. You can lose everything
 - **Wallet-disconnect safety.** If the connected wallet drops while auto-trade is on, the bot auto-stops — there is no wallet to sign transactions with.
 - **Idle auto-lock.** 15 minutes of no mouse/keyboard/touch/scroll and the active account re-locks. The vault key never persists.
 - **PIN is not stored.** A PBKDF2-derived key encrypts a random vault key. The PIN itself never leaves memory. There is no recovery — losing the PIN means losing that account's data on this device.
-- **No server.** All data is browser-local. Clearing site data wipes everything. Exporting a backup is per-account and can only be re-imported into the same account.
+- **Local-first, optional cloud backup.** All data is browser-local by default. Set `DATABASE_URL` (Neon Postgres) to publish the PIN-wrapped vault and an AES-GCM snapshot, so the same account can be restored on another device with the same PIN. The server never sees the PIN, the vault key, or readable trading data. Clearing site data without a cloud backup wipes everything.
 
 ## Setup
 
@@ -36,7 +36,17 @@ Open http://localhost:3000
 ## Env
 - NEXT_PUBLIC_SOLANA_RPC_URL — Solana RPC. Falls back to public mainnet (rate-limited). Use a dedicated RPC.
 - NEXT_PUBLIC_PUMP_API_BASE — optional pump.fun HTTP API.
+- JUPITER_API_KEY — optional server-side Jupiter key for the /api/jupiter proxies.
+- DATABASE_URL — optional Neon Postgres connection string. Powers cloud account restore and encrypted data backup (`/api/cloud/*`). Tables are created automatically; leave it empty to stay fully local.
 - No custodial backend. Env files gitignored except .env.example.
+
+## Cloud backup (Neon)
+1. Create a project at neon.tech and copy the pooled connection string.
+2. Put it in `.env.local` as `DATABASE_URL=postgresql://...`.
+3. Restart the app. The login screen shows **Restore from a cloud backup**; new accounts publish their wrapped vault automatically, and the active account pushes an encrypted snapshot every minute and when the tab is hidden.
+4. On a new device, enter the same username + PIN. The snapshot is downloaded and decrypted locally before positions load.
+
+Only the PIN-wrapped vault key (`salt`, `wrapped_vault`, `iv`) and the encrypted snapshot leave the device. Rotating the PIN is not supported yet; delete and recreate the account to change it.
 
 ## How to use
 1. Click Select Wallet (Phantom or Solflare). Approve in the extension. Never paste a secret key.

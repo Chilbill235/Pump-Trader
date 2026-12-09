@@ -1,5 +1,5 @@
 export type TradeSide = "buy" | "sell";
-export type Venue = "bonding-curve" | "pump-amm";
+export type Venue = "bonding-curve" | "pump-amm" | "jupiter";
 
 export type PumpCoin = {
   mint: string;

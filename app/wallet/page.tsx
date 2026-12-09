@@ -33,6 +33,8 @@ type Holding = {
 
 type SortKey = "value" | "amount" | "name";
 type FilterKey = "all" | "pump" | "jupiter";
+type BalanceMode = "usd" | "sol";
+const BALANCE_MODE_KEY = "pump-trader:balance-display:v1";
 
 export default function WalletPage() {
   const { connection } = useConnection();
@@ -163,12 +165,15 @@ export default function WalletPage() {
     return list;
   }, [holdings, filter, hiddenDust, search, sortBy]);
 
+  // Totals always cover the whole wallet. They used to be computed from the
+  // filtered list, so typing in search or hiding dust silently changed the
+  // headline "Total balance".
   const totals = useMemo(() => {
     let solValue = 0;
     let usd = 0;
     let knownUsd = 0;
     let knownCount = 0;
-    for (const h of visible) {
+    for (const h of holdings) {
       if (h.solValue != null) solValue += h.solValue;
       if (h.usd != null) {
         usd += h.usd;
@@ -177,7 +182,7 @@ export default function WalletPage() {
       }
     }
     return { solValue, usd, knownUsd, knownCount };
-  }, [visible]);
+  }, [holdings]);
 
   if (!connected) {
     return <ConnectScreen />;
@@ -405,10 +410,28 @@ function BalanceCard(props: {
   onRefresh: () => void;
   onNotifyError: () => void;
 }) {
+  // Fiat is the default: a $3.46 balance is easier to reason about than
+  // 0.0572 SOL, and the toggle keeps the exact SOL amount one tap away.
+  const [mode, setMode] = useState<BalanceMode>("usd");
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(BALANCE_MODE_KEY);
+      if (saved === "usd" || saved === "sol") setMode(saved);
+    } catch {
+      // ignore
+    }
+  }, []);
+  const chooseMode = (next: BalanceMode) => {
+    setMode(next);
+    try {
+      window.localStorage.setItem(BALANCE_MODE_KEY, next);
+    } catch {
+      // ignore
+    }
+  };
+  const totalSol = props.sol != null ? props.sol + props.totals.solValue : null;
   const totalUsd =
-    props.sol != null && props.solUsd != null
-      ? (props.sol + props.totals.solValue) * props.solUsd
-      : null;
+    totalSol != null && props.solUsd != null ? totalSol * props.solUsd : null;
   const known = props.totals.knownUsd > 0 && props.totals.knownCount > 0;
   const stale = props.totals.knownCount < props.holdingsCount;
 
@@ -435,14 +458,47 @@ function BalanceCard(props: {
               </span>
             ) : null}
           </div>
-          <p className="mt-2 font-mono text-4xl font-semibold tracking-tight sm:text-5xl">
-            <span className="text-gradient">
-              {props.sol != null ? props.sol.toFixed(4) : "—"}
-            </span>
-            <span className="ml-2 text-base text-mute">SOL</span>
-          </p>
+          <div className="mt-2 flex flex-wrap items-end gap-x-4 gap-y-2">
+            <p className="font-mono text-4xl font-semibold tracking-tight sm:text-5xl">
+              <span className="text-gradient">
+                {mode === "usd"
+                  ? totalUsd != null
+                    ? `$${totalUsd.toFixed(2)}`
+                    : "—"
+                  : totalSol != null
+                    ? `${totalSol.toFixed(4)}`
+                    : "—"}
+              </span>
+              {mode === "sol" ? <span className="ml-2 text-base text-mute">SOL</span> : null}
+            </p>
+            <div
+              role="group"
+              aria-label="Balance display unit"
+              className="mb-1 inline-flex rounded-md border border-line bg-ink-850/80 p-0.5 font-mono text-[10px] uppercase tracking-widest"
+            >
+              {(["usd", "sol"] as BalanceMode[]).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => chooseMode(m)}
+                  aria-pressed={mode === m}
+                  className={`press rounded px-2 py-1 transition-colors ${
+                    mode === m ? "bg-neon/15 text-neon" : "text-mute hover:text-white"
+                  }`}
+                >
+                  {m === "usd" ? "$ USD" : "◎ SOL"}
+                </button>
+              ))}
+            </div>
+          </div>
           <p className="mt-1 font-mono text-sm text-mute">
-            {totalUsd != null ? `≈ $${totalUsd.toFixed(2)}` : "…"}
+            {mode === "usd"
+              ? totalSol != null
+                ? `${totalSol.toFixed(4)} SOL total`
+                : "…"
+              : totalUsd != null
+                ? `≈ $${totalUsd.toFixed(2)}`
+                : "…"}
             {props.solUsd != null ? <span className="ml-2 text-[11px] text-mute-2">· SOL ${props.solUsd.toFixed(2)}</span> : null}
           </p>
           {stale ? (
@@ -481,16 +537,28 @@ function BalanceCard(props: {
       </div>
 
       <div className="relative mt-4 grid grid-cols-3 gap-2">
-        <Stat label="SOL" value={props.sol != null ? `${props.sol.toFixed(4)}` : "—"} />
         <Stat
-          label="Tokens"
-          value={`${props.holdingsCount}`}
-          sub={props.totals.solValue > 0 ? `≈ ${props.totals.solValue.toFixed(4)} SOL` : undefined}
+          label="Wallet SOL"
+          value={props.sol != null ? `${props.sol.toFixed(4)} SOL` : "—"}
+          sub={
+            props.sol != null && props.solUsd != null
+              ? `$${(props.sol * props.solUsd).toFixed(2)}`
+              : undefined
+          }
         />
         <Stat
-          label="USD"
+          label="Token value"
+          value={`$${compactNumber(props.totals.knownUsd)}`}
+          sub={
+            props.holdingsCount > 0
+              ? `${props.totals.knownCount}/${props.holdingsCount} priced`
+              : "no tokens"
+          }
+        />
+        <Stat
+          label="Total"
           value={totalUsd != null ? `$${compactNumber(totalUsd)}` : "—"}
-          sub={known ? `${props.totals.knownCount} priced` : "pricing…"}
+          sub={known ? "SOL + tokens" : "pricing…"}
         />
       </div>
     </section>

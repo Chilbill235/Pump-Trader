@@ -5,7 +5,6 @@ import BN from "bn.js";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { lamportsToSol, pct, shortenAddress, tokensToUi } from "@/lib/format";
-import { MIN_HOLDING_USD_TO_TRADE } from "@/lib/trade-limits";
 import {
   loadPositions,
   pnlPct,
@@ -364,10 +363,9 @@ export function PositionsView() {
             </ul>
           )}
           <p className="border-t border-line-soft/60 bg-ink-850/60 px-3 py-2 text-[11px] text-mute">
-            Tap a token to trade. Pump.fun bonding-curve / pump-amm coins use the pump program.
-            Everything else (USDC, BONK, JUP, memecoins, etc.) routes through Jupiter so you can
-            buy or sell using any token in your wallet that has enough balance. The app requires
-            at least $1 USD per trade — sub-$1 dust is shown but the Trade button is disabled.
+            Tap a token to trade. Pump.fun bonding-curve and pump-amm coins use the pump
+            program; everything else (USDC, BONK, JUP, memecoins, etc.) routes through Jupiter,
+            so every SPL token in this wallet can be bought or sold.
           </p>
         </section>
 
@@ -530,13 +528,8 @@ function HoldingRow({
       <button
         type="button"
         onClick={onTrade}
-        disabled={usd != null && usd < MIN_HOLDING_USD_TO_TRADE}
-        title={
-          usd != null && usd < MIN_HOLDING_USD_TO_TRADE
-            ? `Below $${MIN_HOLDING_USD_TO_TRADE.toFixed(2)} minimum — top up or sell to recoup fees first.`
-            : undefined
-        }
-        className="press inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-md border border-line bg-ink-850 px-3 py-1.5 font-mono text-[11px] text-mute transition-colors hover:border-neon hover:text-neon disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-line disabled:hover:text-mute"
+        title="Buy or sell this token — pump curve, pump-amm, or Jupiter"
+        className="press inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-md border border-line bg-ink-850 px-3 py-1.5 font-mono text-[11px] text-mute transition-colors hover:border-neon hover:text-neon"
       >
         Trade
       </button>
