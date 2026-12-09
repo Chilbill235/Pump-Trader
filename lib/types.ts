@@ -73,6 +73,14 @@ export type Position = {
   paper: boolean;
   /** Opened by the bot; TP/SL fall back to the run defaults. */
   managed?: boolean;
+  /** Creator wallet of the mint (bot buys record it for blacklisting). */
+  creator?: string;
+  /** Highest unrealized gain seen since entry, used by the trailing stop. */
+  peakPnlPct?: number;
+  /** Break-even stop armed (price has been in profit far enough). */
+  breakEvenArmed?: boolean;
+  /** Partial take-profit already executed; the rest runs to TP. */
+  tp1Done?: boolean;
   updatedAt: number;
 };
 

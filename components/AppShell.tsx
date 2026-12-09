@@ -206,7 +206,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <StartBotBanner onStart={() => setBotModalOpen(true)} walletOk={walletOk} />
       ) : null}
 
-      <main className="mx-auto max-w-[1400px] px-3 pb-24 pt-4 sm:px-4 sm:pb-6">{children}</main>
+      <main className="mx-auto w-full max-w-[1480px] px-3 pb-28 pt-4 sm:px-5 sm:pb-8 sm:pt-6">
+        <div className="page-in">{children}</div>
+      </main>
 
       <BottomTabBar pathname={pathname} />
 
@@ -272,8 +274,12 @@ function Header(props: {
   const mobileAccent = headerProfile?.color ?? "#39ff88";
   const mobileInitial = (headerAccount?.username ?? "?").slice(0, 1).toUpperCase();
   return (
-    <header className="sticky top-0 z-30 border-b border-line-soft/80 glass safe-top">
-      <div className="mx-auto flex max-w-[1400px] items-center gap-2 px-3 py-2.5 sm:gap-3 sm:px-4">
+    <header className="safe-top sticky top-0 z-30 border-b border-line-soft/70 bg-ink-950/75 backdrop-blur-xl">
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-neon/35 to-transparent"
+      />
+      <div className="mx-auto flex min-h-[var(--header-h)] max-w-[1480px] items-center gap-2 px-3 py-2 sm:gap-3 sm:px-5">
         <button
           type="button"
           className="press flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line bg-ink-800 text-mute hover:border-neon hover:text-neon sm:hidden"
@@ -288,20 +294,25 @@ function Header(props: {
 
         <Link
           href="/"
-          className="press group flex shrink-0 items-center gap-2"
+          className="press group flex shrink-0 items-center gap-2.5"
           aria-label="Pump Trader home"
         >
           <span
             aria-hidden
-            className="flex h-8 w-8 items-center justify-center rounded-md border border-neon/30 bg-gradient-to-br from-neon/20 via-info/10 to-transparent text-neon shadow-[0_0_18px_-4px_rgba(57,255,136,0.5)]"
+            className="relative flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl border border-neon/35 bg-gradient-to-br from-neon/25 via-info/10 to-transparent text-neon shadow-[0_0_22px_-6px_rgba(61,255,154,0.75)] transition-transform duration-200 group-hover:scale-105"
           >
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden>
+            <svg width="17" height="17" viewBox="0 0 16 16" fill="currentColor" aria-hidden>
               <path d="M2 11l3-6 3 3 3-7 3 9" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </span>
-          <span className="font-mono text-base font-semibold tracking-[0.18em]">
-            <span className="text-gradient">PUMP</span>
-            <span className="ml-1.5 text-white">TRADER</span>
+          <span className="flex flex-col leading-none">
+            <span className="font-mono text-[15px] font-semibold tracking-[0.2em]">
+              <span className="text-gradient">PUMP</span>
+              <span className="ml-1.5 text-white">TRADER</span>
+            </span>
+            <span className="mt-1 hidden font-mono text-[8px] uppercase tracking-[0.34em] text-mute-2 sm:block">
+              Solana terminal
+            </span>
           </span>
         </Link>
 
@@ -319,15 +330,21 @@ function Header(props: {
                 key={item.href}
                 href={item.href}
                 onClick={() => props.setNavOpen(false)}
-                className={`press relative flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors sm:py-1.5 ${
+                className={`press relative flex items-center gap-2 rounded-lg px-3 py-2 text-sm transition-all duration-150 sm:py-1.5 ${
                   active
-                    ? "bg-neon/15 text-neon shadow-[inset_0_0_0_1px_rgba(57,255,136,0.25)]"
-                    : "text-mute hover:bg-ink-800 hover:text-white"
+                    ? "bg-gradient-to-b from-neon/20 to-neon/5 text-neon shadow-[inset_0_0_0_1px_rgba(61,255,154,0.28),0_0_20px_-10px_rgba(61,255,154,0.9)]"
+                    : "text-mute hover:bg-ink-800/80 hover:text-white"
                 }`}
                 aria-current={active ? "page" : undefined}
               >
                 <NavIcon name={item.icon} className="h-4 w-4" />
                 <span>{item.label}</span>
+                {active ? (
+                  <span
+                    aria-hidden
+                    className="absolute inset-x-3 -bottom-px hidden h-px rounded-full bg-neon/70 sm:block"
+                  />
+                ) : null}
               </Link>
             );
           })}
@@ -347,6 +364,14 @@ function Header(props: {
             endpoint={props.endpoint}
             currency={props.settings.currency}
           /> : null}
+          <Link
+            href="/settings"
+            className="press hidden h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line bg-ink-800/80 text-mute hover:border-neon hover:text-neon sm:flex"
+            aria-label="Settings"
+            title="Settings"
+          >
+            <NavIcon name="settings" className="h-4 w-4" />
+          </Link>
           <NotificationBell onOpenChange={props.setNotifOpen} open={props.notifOpen} />
           {props.activeId ? (
             <>
@@ -423,7 +448,7 @@ function BalanceChip(props: {
           : "Wallet balance"
       }
       data-tip-pos="bottom"
-      className="press hidden items-center gap-1.5 rounded-md border border-line bg-ink-800/80 px-2.5 py-1.5 font-mono text-xs hover:border-neon hover:bg-ink-800 sm:inline-flex"
+      className="press inline-flex items-center gap-1.5 rounded-md border border-line bg-ink-800/80 px-2 py-1.5 font-mono text-xs hover:border-neon hover:bg-ink-800 sm:px-2.5"
     >
       <span aria-hidden className="relative flex h-1.5 w-1.5">
         {props.live ? (
@@ -444,10 +469,10 @@ function BalanceChip(props: {
         )}
       </span>
       {display?.secondary != null ? (
-        <span className="text-mute-2">{display.secondary}</span>
+        <span className="hidden text-mute-2 sm:inline">{display.secondary}</span>
       ) : null}
       {props.holdingsCount > 0 ? (
-        <span className="rounded bg-neon/15 px-1 font-mono text-[10px] text-neon">
+        <span className="hidden rounded bg-neon/15 px-1 font-mono text-[10px] text-neon sm:inline">
           +{props.holdingsCount}
         </span>
       ) : null}
@@ -580,32 +605,45 @@ function StartBotBanner({ onStart, walletOk }: { onStart: () => void; walletOk: 
 function BottomTabBar({ pathname }: { pathname: string }) {
   return (
     <nav
-      className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line-soft bg-ink-900/95 backdrop-blur-xl safe-bottom sm:hidden"
+      className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-line-soft/80 bg-ink-950/90 backdrop-blur-xl sm:hidden"
       aria-label="Mobile"
     >
-      {NAV.map((item) => {
-        const active =
-          item.href === "/"
-            ? pathname === "/" || pathname.startsWith("/coin/")
-            : pathname === item.href || pathname.startsWith(`${item.href}/`);
-        return (
-          <Link
-            key={item.href}
-            href={item.href}
-            className={`press relative flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[10px] uppercase tracking-wide ${
-              active ? "text-neon" : "text-mute"
-            }`}
-            aria-current={active ? "page" : undefined}
-            aria-label={item.label}
-          >
-            {active ? (
-              <span aria-hidden className="absolute left-1/2 top-0 h-0.5 w-8 -translate-x-1/2 rounded-full bg-neon shadow-[0_0_8px_rgba(57,255,136,0.6)]" />
-            ) : null}
-            <NavIcon name={item.icon} className="h-5 w-5" />
-            <span>{item.short}</span>
-          </Link>
-        );
-      })}
+      <div className="mx-auto flex max-w-lg items-stretch">
+        {NAV.map((item) => {
+          const active =
+            item.href === "/"
+              ? pathname === "/" || pathname.startsWith("/coin/")
+              : pathname === item.href || pathname.startsWith(`${item.href}/`);
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={`press relative flex flex-1 flex-col items-center justify-center gap-1 py-2.5 text-[10px] font-medium uppercase tracking-wide transition-colors duration-150 ${
+                active ? "text-neon" : "text-mute-2"
+              }`}
+              aria-current={active ? "page" : undefined}
+              aria-label={item.label}
+            >
+              {active ? (
+                <span
+                  aria-hidden
+                  className="absolute inset-x-4 top-0 h-0.5 rounded-full bg-neon shadow-[0_0_10px_rgba(61,255,154,0.8)]"
+                />
+              ) : null}
+              <span
+                className={`flex h-8 w-8 items-center justify-center rounded-lg transition-all duration-150 ${
+                  active
+                    ? "bg-neon/10 text-neon ring-1 ring-neon/25"
+                    : "text-mute-2"
+                }`}
+              >
+                <NavIcon name={item.icon} className="h-[18px] w-[18px]" />
+              </span>
+              <span>{item.short}</span>
+            </Link>
+          );
+        })}
+      </div>
     </nav>
   );
 }

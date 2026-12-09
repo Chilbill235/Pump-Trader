@@ -3,6 +3,7 @@ import {
   PUMP_INITIAL_VIRTUAL_SOL,
 } from "./constants";
 import { MIN_BUY_SOL } from "./trade-limits";
+import { MIN_VIABLE_TRADE_SOL } from "./risk-sizing";
 import type { AppSettings } from "./settings";
 import type {
   PipelineCandidate,
@@ -88,6 +89,8 @@ export type PipelineContext = {
   /** Cash still spendable after open positions. Undefined = unlimited. */
   availableSol?: number;
   momentumByMint?: Record<string, number>;
+  /** Realized record per creator wallet, from this account's closed trades. */
+  creatorStats?: Record<string, { wins: number; losses: number }>;
 };
 
 function clamp(n: number, lo: number, hi: number): number {
@@ -643,12 +646,40 @@ export function evaluateCoin(
     };
   }
 
+  // Creator blacklist: a wallet that has already rugged this account's trades
+  // repeatedly does not get another try. Needs 2+ losses and zero wins so a
+  // single unlucky coin never bans a creator.
+  if (settings.blacklistRepeatLosers && coin.creator) {
+    const rec = ctx.creatorStats?.[coin.creator];
+    if (rec && rec.losses >= 2 && rec.wins === 0) {
+      return {
+        action: "skip",
+        stage: "risk",
+        reason: `creator ${coin.creator.slice(0, 6)}… has ${rec.losses} losses and no wins on this account`,
+        analysis,
+        scores,
+      };
+    }
+  }
+
   const open = ctx.openCostByMint[coin.mint] ?? 0;
   // Never queue a buy larger than the cash that is still free after open
   // positions. Without this a small wallet queues several buys it cannot fund.
   const freeCash =
     ctx.availableSol == null ? Number.POSITIVE_INFINITY : Math.max(0, ctx.availableSol);
-  const sizeSol = Math.min(Math.max(0, settings.maxPositionSol - open), freeCash);
+  const baseSize = Math.min(Math.max(0, settings.maxPositionSol - open), freeCash);
+  // Conviction sizing: the strongest setups get the full cap, the merely
+  // passing ones get 70%. Floored at the fee-viable minimum so a smaller size
+  // never turns into a dust trade.
+  const conviction = clamp(
+    (scores.total - settings.minScore) / Math.max(0.01, 1 - settings.minScore),
+    0,
+    1,
+  );
+  const sizeSol =
+    baseSize >= MIN_VIABLE_TRADE_SOL
+      ? Math.max(MIN_VIABLE_TRADE_SOL, baseSize * (0.7 + 0.3 * conviction))
+      : baseSize;
   if (settings.maxPositionSol <= 0 || sizeSol <= 0) {
     return {
       action: "skip",
@@ -720,6 +751,7 @@ export function evaluateLaunchBatch(
     availableSol?: number;
     now?: number;
     momentumByMint?: Record<string, number>;
+    creatorStats?: Record<string, { wins: number; losses: number }>;
     learning?: {
       narrativeWinRate: Record<string, { wins: number; losses: number; rate: number }>;
       symbolHitRate: Record<string, { wins: number; losses: number; rate: number }>;
@@ -741,6 +773,7 @@ export function evaluateLaunchBatch(
     openPositionsCount: extras.openPositionsCount,
     availableSol: extras.availableSol,
     momentumByMint: extras.momentumByMint ?? {},
+    creatorStats: extras.creatorStats,
   };
   const learning = extras.learning;
   const out: PipelineDecision[] = [];
@@ -772,7 +805,12 @@ export function evaluateLaunchBatch(
           why.push(`symbol ${coin.symbol} lost before`);
         }
         const finalMult = Math.max(0.1, Math.min(1, mult));
-        const newSize = Math.max(0.0001, decision.sizeSol * finalMult);
+        // Never shrink a queue below the size where round-trip fees stop
+        // dominating the trade. Learned "size down" used to produce dust
+        // entries that could not be profitable at any take-profit.
+        const feeFloor =
+          decision.sizeSol >= MIN_VIABLE_TRADE_SOL ? MIN_VIABLE_TRADE_SOL : decision.sizeSol;
+        const newSize = Math.max(feeFloor, decision.sizeSol * finalMult);
         if (newSize < decision.sizeSol - 1e-9) {
           decision.sizeSol = newSize;
           decision.reason = `${decision.reason} · learned sizing ×${finalMult.toFixed(2)} (${why.join(", ") || "robot health"})`;

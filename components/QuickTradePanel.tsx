@@ -32,6 +32,7 @@ import {
   type JupiterQuote,
 } from "@/lib/jupiter";
 import { fetchMintDecimals, getSolUsd } from "@/lib/token-value";
+import { computeTradePlan } from "@/lib/risk-sizing";
 import { useWalletData } from "./WalletDataProvider";
 import type { WalletToken } from "@/lib/portfolio";
 
@@ -252,6 +253,16 @@ export function QuickTradePanel(props: Props) {
   const [inDecimals, setInDecimals] = useState<number>(9);
   const [inBalance, setInBalance] = useState<number | null>(null);
   const [showTokenPicker, setShowTokenPicker] = useState(false);
+  // Once the user edits the size we stop auto-suggesting one.
+  const [amountTouched, setAmountTouched] = useState(false);
+
+  // Fee-aware size for this wallet. On a small balance this is the largest
+  // trade whose round-trip fees (ATA rent + priority fees + impact) stay a
+  // small share of the position, which is what makes a $5 account tradable.
+  const feePlan = useMemo(
+    () => computeTradePlan({ balanceSol: walletData.sol, profile: "balanced", solUsd: solPrice }),
+    [walletData.sol, solPrice],
+  );
 
   const inputOptions = useMemo(() => {
     const opts: Array<{ mint: string; symbol: string; balance: number | null }> = [
@@ -373,6 +384,40 @@ export function QuickTradePanel(props: Props) {
   const inSymbol = useMemo(() => {
     return shortTokenLabel(inMint, inputOptions.find((o) => o.mint === inMint)?.symbol);
   }, [inMint, inputOptions]);
+
+  // Amount of the pay-with asset the user can actually spend (fees reserved
+  // for SOL, full balance for other tokens).
+  const buySpendable = useMemo(() => {
+    if (inMint === SOL_MINT) {
+      return Math.max(0, (walletData.sol ?? 0) - MIN_SOL_RESERVED_FOR_FEES);
+    }
+    return Math.max(0, inBalance ?? 0);
+  }, [inMint, walletData.sol, inBalance]);
+
+  function formatPresetAmount(value: number): string {
+    if (!Number.isFinite(value) || value <= 0) return "0";
+    const decimals = inMint === SOL_MINT ? 4 : Math.min(6, inDecimals);
+    return String(Number(value.toFixed(decimals)));
+  }
+
+  function applyPreset(fraction: number) {
+    const next = formatPresetAmount(buySpendable * fraction);
+    setAmount(next);
+    setAmountTouched(true);
+    setQuote(null);
+    setErrorInfo(null);
+  }
+
+  // Seed a sensible buy size once the wallet balance is known, instead of the
+  // old hardcoded 0.02 SOL (often most of a small account).
+  useEffect(() => {
+    if (amountTouched || side !== "buy") return;
+    if (inMint !== SOL_MINT || walletData.sol == null) return;
+    const suggested = feePlan.ok ? feePlan.perPositionSol : buySpendable;
+    if (!(suggested > 0)) return;
+    setAmount(formatPresetAmount(suggested));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [amountTouched, side, inMint, walletData.sol, feePlan.ok, feePlan.perPositionSol, buySpendable]);
 
   function parsedAmounts(): { inRaw: BN; outRaw?: BN } {
     if (side === "buy") {
@@ -829,7 +874,7 @@ export function QuickTradePanel(props: Props) {
   ]);
 
   return (
-    <div className="relative overflow-hidden rounded-xl border border-line glass">
+    <div className="panel relative">
       <div
         aria-hidden
         className="pointer-events-none absolute -top-16 -right-16 h-36 w-36 rounded-full bg-neon/10 blur-3xl"
@@ -875,14 +920,16 @@ export function QuickTradePanel(props: Props) {
           type="button"
           onClick={() => {
             setSide("buy");
-            setAmount("0.02");
+            setAmountTouched(false);
+            const suggested = feePlan.ok ? feePlan.perPositionSol : buySpendable;
+            setAmount(suggested > 0 ? formatPresetAmount(suggested) : "");
             setQuote(null);
             setErrorInfo(null);
             setReceipt(null);
           }}
           className={`press relative flex-1 overflow-hidden rounded-md py-2.5 font-mono text-sm font-semibold uppercase focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon ${
             side === "buy"
-              ? "border border-neon/50 bg-gradient-to-r from-neon to-emerald-400 text-ink-950 shadow-[0_0_18px_-4px_rgba(57,255,136,0.6)]"
+              ? "border border-neon/50 bg-gradient-to-r from-neon to-emerald-400 text-ink-950 shadow-[0_0_20px_-5px_rgba(61,255,154,0.75)]"
               : "border border-line bg-ink-850 text-mute hover:border-neon/40 hover:text-white"
           }`}
         >
@@ -892,14 +939,15 @@ export function QuickTradePanel(props: Props) {
           type="button"
           onClick={() => {
             setSide("sell");
-            setAmount("1000000");
+            setAmountTouched(false);
+            setAmount(holdingTokenAmount != null ? String(holdingTokenAmount) : "");
             setQuote(null);
             setErrorInfo(null);
             setReceipt(null);
           }}
           className={`press relative flex-1 overflow-hidden rounded-md py-2.5 font-mono text-sm font-semibold uppercase focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger ${
             side === "sell"
-              ? "border border-danger/50 bg-gradient-to-r from-danger to-rose-400 text-white shadow-[0_0_18px_-4px_rgba(255,71,87,0.5)]"
+              ? "border border-danger/50 bg-gradient-to-r from-danger to-rose-400 text-white shadow-[0_0_20px_-5px_rgba(255,84,112,0.65)]"
               : "border border-line bg-ink-850 text-mute hover:border-danger/40 hover:text-white"
           }`}
         >
@@ -939,6 +987,7 @@ export function QuickTradePanel(props: Props) {
             value={amount}
             onChange={(e) => {
               setAmount(e.target.value);
+              setAmountTouched(true);
               setQuote(null);
               setErrorInfo(null);
             }}
@@ -957,43 +1006,46 @@ export function QuickTradePanel(props: Props) {
         </div>
       </div>
 
-      {/* Quick presets */}
+      {/* Quick presets — sized relative to what the wallet can actually spend,
+          so a $5 account isn't shown 0.1 / 0.5 / 1 SOL options it can't afford. */}
       {side === "buy" ? (
         <div className="mb-3 flex flex-wrap items-center gap-1.5">
-          {["0.001", "0.01", "0.05", "0.1", "0.5", "1"].map((preset) => (
-            <button
-              key={preset}
-              type="button"
-              onClick={() => {
-                setAmount(preset);
-                setQuote(null);
-                setErrorInfo(null);
-              }}
-              className={`press inline-flex min-h-[32px] items-center rounded-md border px-2.5 py-1 font-mono text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon ${
-                amount === preset
-                  ? "border-neon/50 bg-neon/10 text-neon"
-                  : "border-line bg-ink-850 text-mute hover:border-neon/50 hover:text-neon"
-              }`}
-            >
-              {preset}
-            </button>
-          ))}
-          {inMint === SOL_MINT && walletData.sol != null && walletData.sol > 0.005 ? (
-            <button
-              type="button"
-              onClick={() => {
-                const max = Math.max(0, (walletData.sol ?? 0) - MIN_SOL_RESERVED_FOR_FEES);
-                if (max <= 0) return;
-                setAmount(max.toFixed(4));
-                setQuote(null);
-                setErrorInfo(null);
-              }}
-              className="press ml-auto inline-flex min-h-[32px] items-center rounded-md border border-warn/40 bg-warn/10 px-2.5 py-1 font-mono text-[11px] text-warn hover:border-warn hover:bg-warn/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warn"
-              title="Use entire balance minus fees"
-            >
-              MAX
-            </button>
-          ) : null}
+          {[
+            { label: "10%", fraction: 0.1 },
+            { label: "25%", fraction: 0.25 },
+            { label: "50%", fraction: 0.5 },
+            { label: "MAX", fraction: 1 },
+          ].map((preset) => {
+            const target = formatPresetAmount(buySpendable * preset.fraction);
+            const active = amount === target && target !== "0";
+            return (
+              <button
+                key={preset.label}
+                type="button"
+                disabled={buySpendable <= 0}
+                onClick={() => applyPreset(preset.fraction)}
+                title={
+                  preset.label === "MAX"
+                    ? "Use the whole spendable balance (fees reserved)"
+                    : `${preset.label} of your spendable balance`
+                }
+                className={`press inline-flex min-h-[32px] items-center rounded-md border px-2.5 py-1 font-mono text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon disabled:opacity-40 ${
+                  preset.label === "MAX"
+                    ? "border-warn/40 bg-warn/10 text-warn hover:border-warn hover:bg-warn/20"
+                    : active
+                      ? "border-neon/50 bg-neon/10 text-neon"
+                      : "border-line bg-ink-850 text-mute hover:border-neon/50 hover:text-neon"
+                }`}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+          <span className="ml-auto font-mono text-[10px] text-mute">
+            {buySpendable > 0
+              ? `${formatPresetAmount(buySpendable)} ${inSymbol} spendable`
+              : "no balance"}
+          </span>
         </div>
       ) : (
         <div className="mb-3 flex flex-wrap items-center gap-1.5">
@@ -1007,6 +1059,7 @@ export function QuickTradePanel(props: Props) {
                 type="button"
                 onClick={() => {
                   setAmount(v);
+                  setAmountTouched(true);
                   setQuote(null);
                   setErrorInfo(null);
                 }}
@@ -1018,6 +1071,21 @@ export function QuickTradePanel(props: Props) {
           })}
         </div>
       )}
+
+      {side === "buy" && feePlan.ok ? (
+        <p className="mb-3 font-mono text-[10px] text-mute">
+          Round trip ≈{" "}
+          <span className={feePlan.roundTripCostPct > 15 ? "text-warn" : "text-info"}>
+            {feePlan.roundTripCostPct.toFixed(1)}%
+          </span>{" "}
+          in rent + fees at {feePlan.perPositionSol.toFixed(4)} SOL · break-even +{" "}
+          {feePlan.breakEvenPct.toFixed(1)}%
+        </p>
+      ) : side === "buy" && walletData.sol != null ? (
+        <p className="mb-3 font-mono text-[10px] text-warn">
+          {feePlan.warnings[0] ?? "Balance too small to trade profitably after fees."}
+        </p>
+      ) : null}
 
       {/* Inline insufficient balance / validation message */}
       {insufficientBalance ? (

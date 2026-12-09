@@ -38,6 +38,14 @@ export const PRICE_IMPACT_BUFFER_PCT = 2;
  * scales the size up (concentrating the bankroll) until it is below this.
  */
 export const TARGET_FEE_FRACTION = 0.08;
+/**
+ * Hard ceiling on round-trip costs as a share of one trade. A trade that pays
+ * more than this in fees cannot realistically be profitable, so it is treated
+ * as "too small to trade" rather than silently opened.
+ */
+export const MAX_FEE_FRACTION = 0.12;
+/** Smallest trade whose round-trip fees stay inside MAX_FEE_FRACTION. */
+export const MIN_VIABLE_TRADE_SOL = ROUND_TRIP_FIXED_SOL / MAX_FEE_FRACTION;
 /** Never put more than this share of the spendable balance into one coin. */
 export const MAX_CONCENTRATION = 0.6;
 /** Below this spendable balance the fees force a single position. */
@@ -123,8 +131,14 @@ export function computeTradePlan(args: {
       ? args.solUsd
       : null;
   // Without a SOL price, fall back to a conservative $0.005 floor (~$0.70)
-  // instead of silently sizing a sub-$1 trade.
-  const minTradeSol = Math.max(MIN_BUY_SOL, price ? MIN_TRADE_USD / price : 0.005);
+  // instead of silently sizing a sub-$1 trade. The fee-viability floor is the
+  // important one: it is what stops the bot from opening $0.15 trades that
+  // pay 100%+ in rent and priority fees.
+  const minTradeSol = Math.max(
+    MIN_BUY_SOL,
+    price ? MIN_TRADE_USD / price : 0.005,
+    MIN_VIABLE_TRADE_SOL,
+  );
 
   const smallAccount = spendableSol > 0 && spendableSol < SMALL_ACCOUNT_SOL;
   // Leave room for the ATA rent so the very first buy can still clear.
@@ -230,19 +244,55 @@ export function computeTradePlan(args: {
 }
 
 /**
- * Live buy size for the bot: the plan's per-trade size, capped by the user's
- * setting and by cash that is still free after open positions.
+ * Live buy size for the bot.
+ *
+ * The user's per-coin cap is authoritative — it is the size they asked for.
+ * The only things that reduce it are real cash (balance left after open
+ * positions, ATA rent and reserved fees) and the fee-viability floor. This
+ * used to also clamp to the plan's recommended 60% concentration, which made
+ * a larger cap silently unavailable and shrank bot fills into dust sizes that
+ * paid a huge share of their value in fees.
  */
 export function liveTradeSizeSol(args: {
   plan: TradePlan;
   userCapSol: number;
   openCostSol: number;
+  /**
+   * Risk-based sizing: risk this % of the spendable balance on one stop-out.
+   * The size is derived from the stop distance plus the round-trip cost, so a
+   * wide stop automatically means a smaller position.
+   */
+  riskPct?: number;
+  stopPct?: number;
+  sizingMode?: "cap" | "risk";
 }): number {
   const freeCash = Math.max(0, args.plan.spendableSol - args.openCostSol - ATA_RENT_SOL);
-  const size = Math.min(
-    args.userCapSol,
-    args.plan.perPositionSol || args.userCapSol,
-    freeCash,
-  );
-  return size >= args.plan.minTradeSol - 1e-12 && size >= MIN_BUY_SOL ? size : 0;
+  const wanted =
+    Number.isFinite(args.userCapSol) && args.userCapSol > 0
+      ? args.userCapSol
+      : args.plan.perPositionSol;
+  const cap = Math.min(wanted, freeCash);
+  let size = cap;
+
+  if (
+    args.sizingMode === "risk" &&
+    cap > 0 &&
+    args.riskPct != null &&
+    Number.isFinite(args.riskPct) &&
+    args.riskPct > 0 &&
+    args.stopPct != null &&
+    Number.isFinite(args.stopPct) &&
+    args.stopPct > 0
+  ) {
+    // Worst-case loss on one position = stop distance + round-trip fees at
+    // the cap size. Size so that loss equals riskPct of the spendable balance.
+    const feePctAtCap = (args.plan.roundTripFeeSol / cap) * 100 + PRICE_IMPACT_BUFFER_PCT;
+    const worstLossPct = args.stopPct + feePctAtCap;
+    const riskSol = args.plan.spendableSol * (args.riskPct / 100);
+    const riskSized = riskSol / Math.max(0.01, worstLossPct / 100);
+    size = Math.min(cap, riskSized);
+  }
+
+  const floor = Math.max(args.plan.minTradeSol, MIN_BUY_SOL);
+  return size >= floor - 1e-12 ? Math.floor(size * 1e9) / 1e9 : 0;
 }

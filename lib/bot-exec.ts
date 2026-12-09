@@ -12,9 +12,10 @@ import {
   updatePositionMeta,
   upsertPositionFromFill,
 } from "./positions";
-import { loadClosedTrades } from "./stats";
+import { loadClosedTrades, lossStreak } from "./stats";
 import {
   appendPipelineLog,
+  loadDailyRisk,
   recordPipelineSpend,
   removeCandidate,
 } from "./pipeline-log";
@@ -91,6 +92,10 @@ export async function executeBotBuy(args: {
   let capped = false;
   try {
     const sess = loadBotSession(accountId);
+    // The run's own slippage is what the user configured in the start modal.
+    // The form setting can differ (it is edited afterwards), and using it
+    // silently changed fills mid-run.
+    const slippagePct = sess?.slippage ?? settings.slippagePct;
     if (sess?.maxTrades && (sess.tradesDone ?? 0) >= sess.maxTrades) {
       return {
         ok: false,
@@ -125,10 +130,65 @@ export async function executeBotBuy(args: {
       });
       const sized = liveTradeSizeSol({
         plan: planNow,
+        // Never spend more than the size the user saw and approved (the
+        // candidate's queued size), and never more than their current cap.
         userCapSol: Math.min(candidate.sizeSol, settings.maxPositionSol),
         openCostSol: openCostNow,
+        sizingMode: settings.sizingMode,
+        riskPct: settings.riskPerTradePct,
+        stopPct: settings.stopLossPct,
       });
-      if (sized > 0) sizeSol = sized;
+      if (sized > 0) {
+        sizeSol = sized;
+      } else {
+        const freeCash = Math.max(0, planNow.spendableSol - openCostNow);
+        return {
+          ok: false,
+          sizeSol: 0,
+          paper,
+          signature: null,
+          error: `No room for another position at this risk level: a trade needs ~${planNow.minTradeSol.toFixed(4)} SOL after rent + fees and only ${freeCash.toFixed(4)} SOL is free. Lower the per-coin cap, raise the risk %, close a position, or top up.`,
+        };
+      }
+    }
+
+    // Hard daily-loss circuit breaker. This is enforced here, at execution,
+    // not only in the pipeline scan, so a loss that lands after a candidate
+    // was queued can never be traded through.
+    if (settings.dailyLossLimit > 0) {
+      const daily = loadDailyRisk(accountId);
+      if (daily.realizedLossSol >= settings.dailyLossLimit) {
+        return {
+          ok: false,
+          sizeSol: 0,
+          paper,
+          signature: null,
+          killSwitch: true,
+          error: `Daily loss limit hit (${daily.realizedLossSol.toFixed(4)} ≥ ${settings.dailyLossLimit} SOL). No new buys until tomorrow.`,
+        };
+      }
+    }
+
+    // Loss-streak cooldown: after N consecutive losses, stop buying for a
+    // while instead of revenge-trading the rest of the bankroll.
+    if (settings.lossStreakLimit > 0 && settings.cooldownMinutes > 0) {
+      const streak = lossStreak(loadClosedTrades(accountId));
+      if (
+        streak.count >= settings.lossStreakLimit &&
+        streak.lastLossAt != null &&
+        Date.now() - streak.lastLossAt < settings.cooldownMinutes * 60_000
+      ) {
+        const minsLeft = Math.ceil(
+          (settings.cooldownMinutes * 60_000 - (Date.now() - streak.lastLossAt)) / 60_000,
+        );
+        return {
+          ok: false,
+          sizeSol: 0,
+          paper,
+          signature: null,
+          error: `Cooling down after ${streak.count} straight losses — buying resumes in ~${minsLeft}m.`,
+        };
+      }
     }
 
     const validated = validateBuyAmount(String(sizeSol));
@@ -182,8 +242,29 @@ export async function executeBotBuy(args: {
       user: wallet.publicKey ?? DUMMY_USER,
       side: "buy",
       solLamports,
-      slippagePct: settings.slippagePct,
+      slippagePct,
     });
+
+    // Price-impact guard: a thin curve can eat the whole edge before the
+    // position even opens. Refuse the entry rather than pay for it.
+    if (settings.maxPriceImpactPct > 0 && preQuote.priceImpactBps != null) {
+      const impactPct = preQuote.priceImpactBps / 100;
+      if (impactPct > settings.maxPriceImpactPct) {
+        appendBotLog(accountId, {
+          kind: "risk_skip",
+          mint: candidate.mint,
+          symbol: candidate.symbol,
+          message: `skipped: price impact ${impactPct.toFixed(1)}% > limit ${settings.maxPriceImpactPct}%`,
+        });
+        return {
+          ok: false,
+          sizeSol,
+          paper,
+          signature: null,
+          error: `Price impact ${impactPct.toFixed(1)}% exceeds your ${settings.maxPriceImpactPct}% limit — entry skipped.`,
+        };
+      }
+    }
 
     let tokenAmountRaw: string;
     let fillLamports: string;
@@ -197,7 +278,7 @@ export async function executeBotBuy(args: {
           mint: candidate.mint,
           side: "buy",
           solLamports,
-          slippagePct: settings.slippagePct,
+          slippagePct,
           paper: true,
           preQuote,
         });
@@ -236,7 +317,7 @@ export async function executeBotBuy(args: {
         mint: candidate.mint,
         side: "buy",
         solLamports,
-        slippagePct: settings.slippagePct,
+        slippagePct,
         paper: false,
         preQuote,
       });
@@ -256,6 +337,7 @@ export async function executeBotBuy(args: {
       solLamports: new BN(fillLamports),
       signature,
       paper,
+      creator: candidate.coin?.creator ?? undefined,
     });
 
     // Stamp the run's exit rules so TpSlWatcher can close this position.

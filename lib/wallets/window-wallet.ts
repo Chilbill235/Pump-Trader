@@ -170,7 +170,8 @@ export class WindowWalletAdapter extends BaseSignerWalletAdapter<WalletBrand> {
   #provider: InjectedProvider | null = null;
   #publicKey: PublicKey | null = null;
   #connecting = false;
-  #listeners = new Set<() => void>();
+  #wiredProvider: InjectedProvider | null = null;
+  #detachProvider: (() => void) | null = null;
 
   constructor(brand: WalletBrand) {
     super();
@@ -184,6 +185,10 @@ export class WindowWalletAdapter extends BaseSignerWalletAdapter<WalletBrand> {
     this.#provider = providers[0] ?? null;
     const initial = toPublicKey(this.#provider?.publicKey ?? null);
     if (initial) this.#publicKey = initial;
+    // Wire the provider's own events at construction time. Without this a
+    // connection made in the wallet extension / in-app browser (rather than
+    // through this app's picker) was invisible until the page was reloaded.
+    this.#wireProviderEvents();
   }
 
   get readyState(): WalletReadyState {
@@ -210,28 +215,50 @@ export class WindowWalletAdapter extends BaseSignerWalletAdapter<WalletBrand> {
     return false;
   }
 
+  /**
+   * Pull the provider's current public key into this adapter.
+   *
+   * The wallet extension is the source of truth: the user can connect, switch
+   * accounts, or lock the wallet from its own UI at any time. Calling this on
+   * focus / visibility change makes `useWallet()` follow along immediately
+   * instead of needing a page reload. Returns true if anything changed.
+   */
+  sync(): boolean {
+    if (!this.#provider) this.rescan();
+    const p = this.#provider;
+    if (!p) return false;
+    const pk = toPublicKey(p.publicKey ?? null);
+    if (!pk) {
+      if (!this.#publicKey) return false;
+      this.#publicKey = null;
+      this.emit("disconnect");
+      return true;
+    }
+    if (this.#publicKey?.equals(pk)) {
+      // Same account: re-emit the *same* PublicKey instance so React state does
+      // not churn, but any context that missed the original event catches up.
+      this.emit("connect", this.#publicKey);
+      return false;
+    }
+    this.#publicKey = pk;
+    this.emit("connect", pk);
+    return true;
+  }
+
   #wireProviderEvents() {
     const p = this.#provider;
     if (!p?.on || !p?.off) return;
-    try {
-      p.removeAllListeners?.("connect");
-      p.removeAllListeners?.("disconnect");
-      p.removeAllListeners?.("accountChanged");
-    } catch {
-      // ignore
-    }
+    // Never stack duplicate listeners on the same provider.
+    if (this.#wiredProvider === p) return;
+    this.#detachProvider?.();
+    this.#wiredProvider = p;
     const onConnect = (...args: unknown[]) => {
-      const pk = toPublicKey((args[0] as { publicKey?: PublicKey | string } | undefined)?.publicKey);
-      if (pk) {
-        this.#publicKey = pk;
-        this.emit("connect", pk);
-      } else if (p.publicKey) {
-        const pk2 = toPublicKey(p.publicKey);
-        if (pk2) {
-          this.#publicKey = pk2;
-          this.emit("connect", pk2);
-        }
-      }
+      const pk =
+        toPublicKey((args[0] as { publicKey?: PublicKey | string } | undefined)?.publicKey) ??
+        toPublicKey(p.publicKey ?? null);
+      if (!pk) return;
+      this.#publicKey = pk;
+      this.emit("connect", pk);
     };
     const onDisconnect = () => {
       this.#publicKey = null;
@@ -255,7 +282,7 @@ export class WindowWalletAdapter extends BaseSignerWalletAdapter<WalletBrand> {
     } catch {
       // some providers don't support all events — that's fine
     }
-    this.#listeners.add(() => {
+    this.#detachProvider = () => {
       try {
         p.off?.("connect", onConnect as AnyEventListener);
         p.off?.("disconnect", onDisconnect as AnyEventListener);
@@ -263,11 +290,46 @@ export class WindowWalletAdapter extends BaseSignerWalletAdapter<WalletBrand> {
       } catch {
         // ignore
       }
-    });
+    };
+  }
+
+  /**
+   * Silent reconnect. Uses `onlyIfTrusted` so an already-authorized site (the
+   * normal case after the first connect) is restored without popping the
+   * wallet UI on every page load.
+   */
+  async autoConnect(): Promise<void> {
+    const p = this.#provider;
+    if (!p) return;
+    this.#wireProviderEvents();
+    const existing = toPublicKey(p.publicKey ?? null);
+    if (existing) {
+      this.#publicKey = existing;
+      this.emit("connect", existing);
+      return;
+    }
+    if (!p.connect) return;
+    try {
+      const resp = await p.connect({ onlyIfTrusted: true });
+      const pk =
+        toPublicKey(resp?.publicKey) ?? toPublicKey(p.publicKey ?? null);
+      if (pk) {
+        this.#publicKey = pk;
+        this.emit("connect", pk);
+      }
+    } catch {
+      // Not trusted yet — the user will connect explicitly from the picker.
+    }
   }
 
   async connect(): Promise<void> {
-    if (this.#publicKey) return;
+    // Already connected (e.g. state was restored from the provider after a
+    // remount). Re-emit so the wallet-adapter context picks the key up —
+    // returning silently here was why the UI needed a page reload.
+    if (this.#publicKey) {
+      this.emit("connect", this.#publicKey);
+      return;
+    }
     if (this.#connecting) return;
     // Re-scan in case the provider was injected after construction.
     if (!this.#provider) this.rescan();

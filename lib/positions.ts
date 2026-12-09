@@ -24,6 +24,8 @@ export function upsertPositionFromFill(args: {
   solLamports: BN;
   signature: string | null;
   paper: boolean;
+  /** Creator wallet, recorded on the first buy. */
+  creator?: string;
 }): Position[] {
   const list = loadPositions(args.accountId);
   const decimals = args.decimals ?? TOKEN_DECIMALS;
@@ -70,6 +72,10 @@ export function upsertPositionFromFill(args: {
     lastSignature: args.signature ?? existing?.lastSignature,
     paper: existing ? existing.paper && args.paper : args.paper,
     managed: existing?.managed ?? false,
+    creator: existing?.creator ?? args.creator,
+    peakPnlPct: existing?.peakPnlPct,
+    breakEvenArmed: existing?.breakEvenArmed,
+    tp1Done: existing?.tp1Done,
     updatedAt: Date.now(),
   };
 
@@ -85,11 +91,39 @@ export function updatePositionMeta(
   accountId: string | null,
   mint: string,
   patch: Partial<
-    Pick<Position, "takeProfitPct" | "stopLossPct" | "name" | "symbol" | "managed">
+    Pick<
+      Position,
+      | "takeProfitPct"
+      | "stopLossPct"
+      | "name"
+      | "symbol"
+      | "managed"
+      | "creator"
+      | "peakPnlPct"
+      | "breakEvenArmed"
+      | "tp1Done"
+    >
   >,
 ): Position[] {
   const list = loadPositions(accountId).map((p) =>
     p.mint === mint ? { ...p, ...patch, updatedAt: Date.now() } : p,
+  );
+  savePositions(accountId, list);
+  return list;
+}
+
+/**
+ * Update trailing-stop bookkeeping without touching `updatedAt`.
+ * `updatedAt` doubles as the entry timestamp for holding-time stats, so a
+ * per-tick peak update must not rewrite it.
+ */
+export function updatePositionTracker(
+  accountId: string | null,
+  mint: string,
+  patch: Pick<Partial<Position>, "peakPnlPct" | "breakEvenArmed" | "tp1Done">,
+): Position[] {
+  const list = loadPositions(accountId).map((p) =>
+    p.mint === mint ? { ...p, ...patch } : p,
   );
   savePositions(accountId, list);
   return list;

@@ -19,9 +19,33 @@ type Section = {
 
 const SECTIONS: Section[] = [
   { id: "rpc", title: "RPC & Network", match: () => true },
-  { id: "trading", title: "Trading", match: (s) => /slip|simul|trade|auto|wallet|hold/i.test(s) },
-  { id: "watch", title: "Watch pipeline", match: (s) => /pipeline|score|curve|buyer|age|metadata|watch/i.test(s) },
-  { id: "position", title: "Position rules", match: (s) => /take|stop|tp|sl|profit|loss/i.test(s) },
+  {
+    id: "trading",
+    title: "Trading",
+    match: (s) => /slip|simul|trade|auto|wallet|hold|currency/i.test(s),
+  },
+  {
+    id: "risk",
+    title: "Risk & size",
+    match: (s) =>
+      /risk|size|sizing|cap|max|position|open|daily|loss|balance|amount|sol|fee/i.test(s),
+  },
+  {
+    id: "exits",
+    title: "Exits & guards",
+    match: (s) =>
+      /exit|trail|break|partial|cooldown|guard|streak|impact|creator|sizing|risk/i.test(s),
+  },
+  {
+    id: "watch",
+    title: "Watch pipeline",
+    match: (s) => /pipeline|score|curve|buyer|age|metadata|watch|filter/i.test(s),
+  },
+  {
+    id: "position",
+    title: "Position rules",
+    match: (s) => /take|stop|tp|sl|profit|loss|exit/i.test(s),
+  },
   { id: "data", title: "Data & backup", match: (s) => /export|import|backup|data/i.test(s) },
   { id: "emergency", title: "Emergency stop", match: () => true },
 ];
@@ -32,7 +56,6 @@ export function SettingsView() {
   const notif = useNotifications();
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [search, setSearch] = useState("");
-  const [advanced, setAdvanced] = useState(false);
   const [rpcTest, setRpcTest] = useState<"idle" | "testing" | "ok" | "fail">("idle");
   const [rpcLatency, setRpcLatency] = useState<number | null>(null);
   const [tuneProfile, setTuneProfile] = useState<TuneProfile>("balanced");
@@ -154,7 +177,8 @@ export function SettingsView() {
     <div className="mx-auto max-w-2xl space-y-4 pb-20">
       <header className="space-y-2">
         <div>
-          <h1 className="text-xl font-semibold sm:text-2xl">
+          <p className="kicker text-warn">Control room</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-[1.75rem]">
             <span className="text-gradient-warm">Settings</span>
           </h1>
           <p className="text-xs text-mute sm:text-sm">
@@ -188,16 +212,6 @@ export function SettingsView() {
             placeholder="Search settings…"
             className="min-w-0 flex-1 rounded-md border border-line bg-ink-850 px-3 py-2 font-mono text-sm focus:border-neon focus:outline-none"
           />
-          <label className="press flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-md border border-line bg-ink-850 px-3 py-1.5 font-mono text-[11px] text-mute hover:border-neon hover:text-neon">
-            <input
-              type="checkbox"
-              checked={advanced}
-              onChange={(e) => setAdvanced(e.target.checked)}
-              className="h-4 w-4 accent-neon"
-              aria-label="Show advanced settings"
-            />
-            Advanced
-          </label>
         </div>
         {/* Quick-nav: jump to a section without scrolling */}
         <nav className="flex flex-wrap gap-1.5" aria-label="Settings sections">
@@ -447,66 +461,154 @@ export function SettingsView() {
             checked={settings.requireMetadata}
             onChange={(v) => update({ requireMetadata: v })}
           />
-          {advanced ? (
-            <>
-              <NumberField
-                label="min_score"
-                hint="Skip if weighted score is below this (default 0.55)."
-                value={settings.minScore}
-                min={0}
-                step={0.01}
-                onChange={(v) => update({ minScore: v })}
-              />
-              <NumberField
-                label="max_position_sol"
-                hint={`Risk brake. Max cost per mint (default 0.1).${recPatch.maxPositionSol != null ? ` Recommended for your balance: ${recPatch.maxPositionSol} SOL.` : ""}`}
-                value={settings.maxPositionSol}
-                min={0.0001}
-                step={0.0001}
-                onChange={(v) => update({ maxPositionSol: v })}
-              />
-              <NumberField
-                label="max_open_positions"
-                hint="Do not open more than this many positions at once (default 5)."
-                value={settings.maxOpenPositions}
-                min={1}
-                step={1}
-                onChange={(v) => update({ maxOpenPositions: Math.round(v) })}
-              />
-              <NumberField
-                label="daily_loss_limit"
-                hint={`Do not queue if today's pipeline spend + realized loss ≥ this SOL (default 0.3).${recPatch.dailyLossLimit != null ? ` Recommended for your balance: ${recPatch.dailyLossLimit} SOL.` : ""}`}
-                value={settings.dailyLossLimit}
-                min={0}
-                step={0.0001}
-                onChange={(v) => update({ dailyLossLimit: v })}
-              />
-              <NumberField
-                label="unique_buyers min"
-                hint="Basic filter (default 5)."
-                value={settings.minUniqueBuyers}
-                min={0}
-                step={1}
-                onChange={(v) => update({ minUniqueBuyers: Math.round(v) })}
-              />
-              <NumberField
-                label="bonding_curve_pct max"
-                hint="Still-early filter (default 40)."
-                value={settings.maxBondingCurvePct}
-                min={0}
-                step={1}
-                onChange={(v) => update({ maxBondingCurvePct: v })}
-              />
-              <NumberField
-                label="age_minutes min"
-                hint="Must survive the first N minutes (default 2)."
-                value={settings.minAgeMinutes}
-                min={0}
-                step={0.5}
-                onChange={(v) => update({ minAgeMinutes: v })}
-              />
-            </>
+          <NumberField
+            label="min_score"
+            hint="Skip if weighted score is below this (default 0.55)."
+            value={settings.minScore}
+            min={0}
+            step={0.01}
+            onChange={(v) => update({ minScore: v })}
+          />
+          <NumberField
+            label="unique_buyers min"
+            hint="Basic filter (default 5)."
+            value={settings.minUniqueBuyers}
+            min={0}
+            step={1}
+            onChange={(v) => update({ minUniqueBuyers: Math.round(v) })}
+          />
+          <NumberField
+            label="bonding_curve_pct max"
+            hint="Still-early filter (default 40)."
+            value={settings.maxBondingCurvePct}
+            min={0}
+            step={1}
+            onChange={(v) => update({ maxBondingCurvePct: v })}
+          />
+          <NumberField
+            label="age_minutes min"
+            hint="Must survive the first N minutes (default 2)."
+            value={settings.minAgeMinutes}
+            min={0}
+            step={0.5}
+            onChange={(v) => update({ minAgeMinutes: v })}
+          />
+        </Section>
+      ) : null}
+
+      {/* Risk & size */}
+      {visibleSections.some((s) => s.id === "risk") ? (
+        <Section
+          title="Risk & size"
+          desc="How much the bot may spend, and when it stops. No hidden caps — the only hard limit is cash."
+        >
+          <NumberField
+            label="Per-coin cap (SOL)"
+            hint={`Maximum cost per mint.${recPatch.maxPositionSol != null ? ` Recommended for your balance: ${recPatch.maxPositionSol} SOL.` : ""}`}
+            value={settings.maxPositionSol}
+            min={0.0001}
+            step={0.0001}
+            onChange={(v) => update({ maxPositionSol: v })}
+          />
+          <NumberField
+            label="Max open positions"
+            hint={`Do not open more than this many positions at once.${recPatch.maxOpenPositions != null ? ` Recommended for your balance: ${recPatch.maxOpenPositions}.` : ""}`}
+            value={settings.maxOpenPositions}
+            min={1}
+            step={1}
+            onChange={(v) => update({ maxOpenPositions: Math.round(v) })}
+          />
+          <NumberField
+            label="Daily loss limit (SOL)"
+            hint={`Stop queueing new buys once today's realized loss reaches this.${recPatch.dailyLossLimit != null ? ` Recommended for your balance: ${recPatch.dailyLossLimit} SOL.` : ""}`}
+            value={settings.dailyLossLimit}
+            min={0}
+            step={0.0001}
+            onChange={(v) => update({ dailyLossLimit: v })}
+          />
+          <SelectField
+            label="Sizing mode"
+            hint="Cap: every trade uses the per-coin cap. Risk: size shrinks so a stop-out costs only the risk % below."
+            value={settings.sizingMode}
+            options={[
+              { value: "cap", label: "Per-coin cap (simple)" },
+              { value: "risk", label: "Risk % of balance (smarter)" },
+            ]}
+            onChange={(v) => update({ sizingMode: v === "risk" ? "risk" : "cap" })}
+          />
+          {settings.sizingMode === "risk" ? (
+            <NumberField
+              label="Risk per trade (% of balance)"
+              hint="How much of the spendable balance one stop-out may cost. 2% is a common ceiling."
+              value={settings.riskPerTradePct}
+              min={0.1}
+              step={0.1}
+              onChange={(v) => update({ riskPerTradePct: v })}
+            />
           ) : null}
+        </Section>
+      ) : null}
+
+      {/* Exits & guards */}
+      {visibleSections.some((s) => s.id === "exits") ? (
+        <Section
+          title="Exits & guards"
+          desc="Protect profit automatically and stop bad habits before they cost money."
+        >
+          <NumberField
+            label="Arm break-even at (% gain)"
+            hint="Once a position is up this much, its stop moves to break-even. 0 turns it off."
+            value={settings.breakEvenAtPct}
+            min={0}
+            step={1}
+            onChange={(v) => update({ breakEvenAtPct: v })}
+          />
+          <NumberField
+            label="Trailing stop (% from peak)"
+            hint="Once armed, exit if price falls this far from the highest gain seen. 0 turns it off."
+            value={settings.trailingStopPct}
+            min={0}
+            step={1}
+            onChange={(v) => update({ trailingStopPct: v })}
+          />
+          <NumberField
+            label="Partial take-profit (% gain)"
+            hint="Sell half at this gain and let the rest run on the trail. 0 turns it off."
+            value={settings.partialTpPct}
+            min={0}
+            step={1}
+            onChange={(v) => update({ partialTpPct: v })}
+          />
+          <NumberField
+            label="Max price impact (%)"
+            hint="Skip an entry whose quote would move the price more than this. Protects thin curves."
+            value={settings.maxPriceImpactPct}
+            min={0}
+            step={1}
+            onChange={(v) => update({ maxPriceImpactPct: v })}
+          />
+          <NumberField
+            label="Loss-streak limit"
+            hint="Pause new entries after this many losses in a row. 0 turns the cooldown off."
+            value={settings.lossStreakLimit}
+            min={0}
+            step={1}
+            onChange={(v) => update({ lossStreakLimit: Math.round(v) })}
+          />
+          <NumberField
+            label="Cooldown (minutes)"
+            hint="How long the bot waits before buying again after a loss streak."
+            value={settings.cooldownMinutes}
+            min={0}
+            step={5}
+            onChange={(v) => update({ cooldownMinutes: v })}
+          />
+          <Toggle
+            label="Blacklist repeat-losing creators"
+            hint="Skip coins from a creator wallet that already has 2+ losses and no wins on this account."
+            checked={settings.blacklistRepeatLosers}
+            onChange={(v) => update({ blacklistRepeatLosers: v })}
+          />
         </Section>
       ) : null}
 
@@ -642,6 +744,32 @@ function Toggle(props: {
           aria-label={props.label}
         />
       </span>
+    </label>
+  );
+}
+
+function SelectField(props: {
+  label: string;
+  hint: string;
+  value: string;
+  options: Array<{ value: string; label: string }>;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <label className="block space-y-1">
+      <span className="font-mono text-[10px] uppercase tracking-widest text-mute">{props.label}</span>
+      <select
+        value={props.value}
+        onChange={(e) => props.onChange(e.target.value)}
+        className="w-full rounded-md border border-line bg-ink-850 px-3 py-2 font-mono text-sm focus:border-neon focus:bg-ink-900 focus:outline-none"
+      >
+        {props.options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <p className="text-[11px] text-mute">{props.hint}</p>
     </label>
   );
 }

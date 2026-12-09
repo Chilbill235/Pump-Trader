@@ -232,7 +232,8 @@ export function PositionsView() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-xl font-semibold sm:text-2xl">
+        <p className="kicker text-neon">Portfolio</p>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-[1.75rem]">
           <span className="text-gradient">Positions</span>
         </h1>
         <p className="text-xs text-mute sm:text-sm">

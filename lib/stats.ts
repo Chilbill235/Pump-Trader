@@ -25,6 +25,10 @@ export type ClosedTrade = {
   pnlPct: number;
   paper: boolean;
   holdingMinutes: number;
+  /** Creator wallet the coin came from, when the bot recorded it. */
+  creator?: string;
+  /** Free-form trade journal note. */
+  notes?: string;
 };
 
 const MAX_POINTS = 240;
@@ -109,6 +113,13 @@ export type Stats = {
   avgHoldMinutes: number;
   bestTradeSol: number;
   worstTradeSol: number;
+  /** Gross wins / gross losses. 0 when there are no losses yet. */
+  profitFactor: number;
+  /** Average result per closed trade (positive = edge). */
+  expectancySol: number;
+  /** Consecutive losses from the most recent trade back. */
+  consecutiveLosses: number;
+  consecutiveWins: number;
   exposureSol: number;
   unrealizedPnlSol: number;
   equitySol: number;
@@ -138,6 +149,18 @@ export function computeStats(args: {
   const avgHoldMinutes = closed.length
     ? closed.reduce((s, t) => s + t.holdingMinutes, 0) / closed.length
     : 0;
+  const profitFactor = lossSol > 0 ? winSol / lossSol : winSol > 0 ? winSol : 0;
+  const expectancySol = closed.length ? (winSol - lossSol) / closed.length : 0;
+  let consecutiveLosses = 0;
+  for (const t of closed) {
+    if (t.pnlSol < 0) consecutiveLosses += 1;
+    else break;
+  }
+  let consecutiveWins = 0;
+  for (const t of closed) {
+    if (t.pnlSol > 0) consecutiveWins += 1;
+    else break;
+  }
   const equitySol = args.bankrollSol + args.positionsValueSol;
   const drawdownSol = Math.max(0, args.peakEquitySol - equitySol);
   const drawdownPct = args.peakEquitySol > 0 ? drawdownSol / args.peakEquitySol : 0;
@@ -154,6 +177,10 @@ export function computeStats(args: {
     avgHoldMinutes,
     bestTradeSol,
     worstTradeSol,
+    profitFactor,
+    expectancySol,
+    consecutiveLosses,
+    consecutiveWins,
     exposureSol: args.positionsValueSol,
     unrealizedPnlSol: args.positionsValueSol,
     equitySol,
@@ -166,4 +193,40 @@ export function computeStats(args: {
 
 export function bnToSol(value: BN): number {
   return Number(value.toString()) / 1e9;
+}
+
+/** Update the journal note on a closed trade (matched by mint + timestamp). */
+export function updateClosedTradeNote(
+  accountId: string | null,
+  args: { mint: string; ts: number; notes: string },
+): ClosedTrade[] {
+  if (!accountId) return [];
+  const next = loadClosedTrades(accountId).map((t) =>
+    t.mint === args.mint && t.ts === args.ts
+      ? { ...t, notes: args.notes.trim() || undefined }
+      : t,
+  );
+  safeWriteScoped(accountId, CLOSED_TRADES_KEY, next);
+  return next;
+}
+
+/**
+ * Consecutive losses counted from the newest trade back, plus when the last
+ * loss happened. Used by the bot's cooldown guard.
+ */
+export function lossStreak(trades: ClosedTrade[]): {
+  count: number;
+  lastLossAt: number | null;
+} {
+  let count = 0;
+  let lastLossAt: number | null = null;
+  for (const t of trades) {
+    if (t.pnlSol < 0) {
+      count += 1;
+      if (lastLossAt == null) lastLossAt = t.ts;
+    } else if (t.pnlSol > 0) {
+      break;
+    }
+  }
+  return { count, lastLossAt };
 }

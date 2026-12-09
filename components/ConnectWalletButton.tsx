@@ -14,8 +14,10 @@ export function ConnectWalletButton({
   className?: string;
   variant?: "default" | "wide";
 }) {
-  const { publicKey, connected, connecting, disconnect, wallet, wallets, select } = useWallet();
+  const { publicKey, connected, connecting, disconnect, wallet, wallets, select } =
+    useWallet();
   const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>("idle");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [detected, setDetected] = useState<DetectedWallet[]>([]);
@@ -92,9 +94,56 @@ export function ConnectWalletButton({
     if (connected) {
       setStatus("idle");
       setErrorMsg(null);
+      setPending(null);
       setOpen(false);
     }
   }, [connected]);
+
+  // Connect only after the selected adapter is the active one in context.
+  // Calling `connect()` in the same tick as `select()` fired the adapter's
+  // "connect" event before WalletProvider had subscribed to it, so the app
+  // kept showing "Connect" until a manual reload.
+  useEffect(() => {
+    if (!pending || connected) return;
+    const adapter = wallet?.adapter;
+    if (!adapter || adapter.name !== pending) return;
+    let cancelled = false;
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    // Defer one tick: this child effect runs before WalletProvider's own
+    // effect that subscribes to adapter events, so connecting immediately
+    // would emit into the void.
+    const id = setTimeout(() => {
+      (async () => {
+        try {
+          await adapter.connect();
+          // Belt and braces: re-emit the key once the subscription is
+          // guaranteed to exist. With a key already present this only emits
+          // and never prompts again.
+          retry = setTimeout(() => {
+            if (!cancelled && adapter.publicKey) {
+              void adapter.connect().catch(() => undefined);
+            }
+          }, 300);
+        } catch (err) {
+          if (cancelled) return;
+          const msg = err instanceof Error ? err.message : String(err);
+          if (/user (rejected|canceled|denied)/i.test(msg)) {
+            setStatus("idle");
+          } else {
+            setStatus("error");
+            setErrorMsg(msg);
+          }
+        } finally {
+          if (!cancelled) setPending(null);
+        }
+      })();
+    }, 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(id);
+      if (retry) clearTimeout(retry);
+    };
+  }, [pending, connected, wallet]);
 
   const label = useMemo(() => {
     if (connected && publicKey) return shortenAddress(publicKey.toBase58(), 4, 4);
@@ -104,7 +153,8 @@ export function ConnectWalletButton({
     return "Connect";
   }, [connected, publicKey, connecting, status]);
 
-  const busy = connecting || status === "connecting" || status === "opening-app";
+  const busy =
+    connecting || pending !== null || status === "connecting" || status === "opening-app";
 
   function handleMainClick() {
     if (connected) {
@@ -116,35 +166,18 @@ export function ConnectWalletButton({
     setOpen(true);
   }
 
-  async function pickInstalled(w: DetectedWallet) {
+  function pickInstalled(w: DetectedWallet) {
     setStatus("connecting");
     setErrorMsg(null);
-    try {
-      // Selecting tells the WalletProvider which adapter to route through.
-      // We do this BEFORE connect() so the connect() call hits the right
-      // adapter. The adapter's own connect() takes care of the rest.
-      select(w.adapterName as never);
-      // After select(), the adapter lives in `wallets` under the same name
-      // and is what `useWallet().wallet` will resolve to on the next render.
-      // The select() call is synchronous, so we can immediately grab the
-      // adapter reference from the wallets array and call connect on it
-      // directly. This avoids a render race.
-      const target = wallets.find((x) => x.adapter?.name === w.adapterName)?.adapter;
-      if (!target) {
-        throw new Error(
-          `${w.name} adapter not available. Reload the page or install the extension.`,
-        );
-      }
-      await target.connect();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (/user (rejected|canceled|denied)/i.test(msg)) {
-        setStatus("idle");
-        return;
-      }
+    if (!wallets.some((x) => x.adapter?.name === w.adapterName)) {
       setStatus("error");
-      setErrorMsg(msg);
+      setErrorMsg(`${w.name} adapter not available. Reload the page or install the extension.`);
+      return;
     }
+    // Hand off to the effect above: select the adapter now, connect once the
+    // wallet-adapter context has switched to it (and subscribed to its events).
+    setPending(w.adapterName);
+    select(w.adapterName as never);
   }
 
   function openDeeplink(w: DetectedWallet) {

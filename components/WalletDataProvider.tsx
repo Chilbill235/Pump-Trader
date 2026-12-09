@@ -220,6 +220,22 @@ export function WalletDataProvider({ children }: { children: ReactNode }) {
     };
   }, [connection, publicKey, connected, fetchHoldings, fetchSol]);
 
+  // Mobile wallets background the app (and the WebSocket dies). Refresh the
+  // moment the tab is visible again so balances/holdings are never stale
+  // after returning from the wallet app.
+  useEffect(() => {
+    if (!connected) return;
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [connected, refresh]);
+
   // SOL price ticker
   useEffect(() => {
     let cancelled = false;

@@ -280,7 +280,8 @@ export function WatchView() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold sm:text-2xl">
+          <p className="kicker text-info">Pipeline</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-[1.75rem]">
             <span className="text-gradient-cool">Watch</span>
           </h1>
           <p className="max-w-xl text-xs text-mute sm:text-sm">

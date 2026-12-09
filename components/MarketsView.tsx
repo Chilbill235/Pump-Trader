@@ -22,7 +22,7 @@ export function MarketsView() {
   const [loading, setLoading] = useState(true);
   const [activeMint, setActiveMint] = useState<string | null>(null);
   const [isMobile, setIsMobile] = useState(false);
-  const { holdings } = useWalletData();
+  const { holdings, sol, solUsd } = useWalletData();
   const router = useRouter();
   const requestRef = useRef<AbortController | null>(null);
 
@@ -104,28 +104,45 @@ export function MarketsView() {
     [coins, activeMint],
   );
 
+  const sourceLabel = useMemo(() => {
+    if (!source) return null;
+    return source.startsWith("https://")
+      ? source.replace(/^https?:\/\//, "").split("/")[0]
+      : source;
+  }, [source]);
+
   return (
     <div className="space-y-4">
-      <section className="relative overflow-hidden rounded-2xl border border-line-soft bg-gradient-to-br from-ink-800 via-ink-850 to-ink-900 p-4 shadow-card sm:p-6">
-        <div aria-hidden className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-neon/10 blur-3xl" />
-        <div aria-hidden className="pointer-events-none absolute -bottom-16 -left-8 h-40 w-40 rounded-full bg-info/10 blur-3xl" />
-        <div className="relative flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <p className="font-mono text-[10px] uppercase tracking-widest text-neon">Markets</p>
-            <h1 className="mt-1 font-mono text-2xl tracking-wide">
-              <span className="text-gradient">pump.fun</span>{" "}
-              <span className="text-white">trending</span>
+      <section className="panel relative">
+        <div aria-hidden className="pointer-events-none absolute -right-24 -top-28 h-72 w-72 rounded-full bg-neon/10 blur-[90px]" />
+        <div aria-hidden className="pointer-events-none absolute -bottom-32 left-1/4 h-64 w-64 rounded-full bg-info/10 blur-[90px]" />
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 opacity-[0.35] [mask-image:radial-gradient(ellipse_at_top,#000_5%,transparent_70%)] grid-bg"
+        />
+        <div className="relative p-4 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
+            <p className="inline-flex items-center gap-2 rounded-pill border border-neon/30 bg-neon/5 px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.18em] text-neon">
+              <span aria-hidden className="relative flex h-1.5 w-1.5">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-neon opacity-70" />
+                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-neon" />
+              </span>
+              Live markets
+            </p>
+            <h1 className="mt-3 text-3xl font-semibold leading-[1.05] tracking-tight text-white sm:text-[2.6rem]">
+              Trade <span className="text-gradient">pump.fun</span> like a terminal
             </h1>
-            <p className="mt-1 max-w-xl text-sm text-mute">
-              Honest buy/sell client. Not a sniper. Click any row to trade. Simulate mode is on by
-              default.
+            <p className="mt-2 max-w-xl text-sm leading-relaxed text-mute">
+              Honest buy/sell client — not a sniper. Click any row to open the trade panel.
+              Simulate mode is on by default; switch to live only when you mean it.
             </p>
           </div>
           <form onSubmit={onSearch} className="flex w-full gap-2 sm:w-auto">
             <div className="relative flex-1 sm:w-80 sm:flex-none">
               <span
                 aria-hidden
-                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-mute"
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-mute-2"
               >
                 <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
                   <circle cx="7" cy="7" r="4.5" />
@@ -136,48 +153,60 @@ export function MarketsView() {
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Paste mint, search name or ticker"
-                className="w-full rounded-lg border border-line bg-ink-900/80 pl-9 pr-3 py-2 font-mono text-sm text-white outline-none transition-colors placeholder:text-mute-2 focus:border-neon"
+                className="field pl-9 pr-12"
               />
+              <span
+                aria-hidden
+                className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-line bg-ink-850 px-1.5 py-0.5 font-mono text-[9px] text-mute-2 sm:block"
+              >
+                ⏎
+              </span>
             </div>
-            <button
-              type="submit"
-              className="press rounded-lg border border-neon/40 bg-neon/10 px-3 py-2 font-mono text-xs font-semibold text-neon hover:bg-neon/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-neon"
-            >
+            <button type="submit" className="btn-primary">
               Open
             </button>
           </form>
         </div>
 
+        <div className="relative mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <HeroStat label="SOL / USD" value={solUsd != null ? `$${solUsd.toFixed(2)}` : "—"} />
+          <HeroStat
+            label="Wallet"
+            value={sol != null ? `${sol.toFixed(4)} SOL` : "not connected"}
+            tone={sol != null ? "neon" : "mute"}
+          />
+          <HeroStat label="Holdings" value={String(holdings.length)} />
+          <HeroStat label="Listed" value={String(coins.length)} />
+        </div>
+
         <div className="relative mt-4 flex flex-wrap items-center gap-2">
-          {(["trending", "newest"] as const).map((k) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => {
-                setQ("");
-                setKind(k);
-              }}
-              className={`press relative rounded-md border px-3 py-1 font-mono text-xs uppercase tracking-wide ${
-                kind === k && !q
-                  ? "border-neon text-neon shadow-[inset_0_0_0_1px_rgba(57,255,136,0.3)]"
-                  : "border-line text-mute hover:border-neon/60 hover:text-white"
-              }`}
-            >
-              {k}
-            </button>
-          ))}
-          {coins.length > 0 ? (
-            <span className="ml-auto flex items-center gap-1.5 font-mono text-[11px] text-mute sm:gap-2">
-              <span className="rounded border border-line bg-ink-900/60 px-2 py-0.5">
-                {coins.length} coins
-              </span>
-              {source ? (
-                <span className="truncate rounded border border-line bg-ink-900/60 px-2 py-0.5">
-                  {source.startsWith("https://") ? source.replace(/^https?:\/\//, "").split("/")[0] : source}
-                </span>
-              ) : null}
-            </span>
+          <div className="inline-flex rounded-lg border border-line bg-ink-900/70 p-0.5">
+            {(["trending", "newest"] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => {
+                  setQ("");
+                  setKind(k);
+                }}
+                className={`press relative rounded-md px-3 py-1.5 font-mono text-[11px] uppercase tracking-wide transition-all duration-150 ${
+                  kind === k && !q
+                    ? "bg-neon/15 text-neon shadow-[inset_0_0_0_1px_rgba(61,255,154,0.35)]"
+                    : "text-mute hover:text-white"
+                }`}
+              >
+                {k}
+              </button>
+            ))}
+          </div>
+          {sourceLabel ? (
+            <span className="chip truncate max-w-[16rem]">{sourceLabel}</span>
           ) : null}
+          <span className="ml-auto hidden items-center gap-1.5 font-mono text-[10px] text-mute-2 sm:flex">
+            <kbd className="rounded border border-line bg-ink-900 px-1.5 py-0.5">↵</kbd>
+            to open a mint
+          </span>
+        </div>
         </div>
       </section>
 
@@ -192,7 +221,20 @@ export function MarketsView() {
       ) : null}
 
       <div className="grid gap-4 lg:grid-cols-[1.4fr_0.9fr]">
-        <div className="overflow-hidden rounded-xl border border-line-soft bg-ink-900/60 shadow-card">
+        <div className="panel overflow-hidden">
+          <div className="panel-head">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="flex h-6 w-6 items-center justify-center rounded-md border border-line bg-ink-850 text-neon">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
+                  <path d="M2 12l3.5-4 3 2.5L13 4" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M10 4h3v3" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </span>
+              <h2 className="truncate font-mono text-xs font-semibold text-white">Market board</h2>
+              <span className="chip">{coins.length}</span>
+            </div>
+            <span className="kicker hidden sm:block">click a row to trade</span>
+          </div>
           {loading ? <MarketsSkeleton /> : coins.length === 0 && !error ? (
             <EmptyMarkets />
           ) : (
@@ -358,17 +400,20 @@ export function MarketsView() {
               />
             )
           ) : (
-            <div className="rounded-xl border border-dashed border-line bg-ink-900/60 p-6 text-center">
-              <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full border border-line bg-ink-850 text-mute">
-                <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+            <div className="panel p-6 text-center">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-neon/25 bg-neon/5 text-neon shadow-[0_0_24px_-10px_rgba(61,255,154,0.9)]">
+                <svg width="20" height="20" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
                   <path d="M2 13l4-4 3 2 4-6 3 3" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
               </div>
-              <p className="mt-3 font-mono text-sm">Pick a coin to start</p>
-              <p className="mt-1 text-[11px] text-mute-2">
-                Click any row in the markets list — or paste a mint above — to open the trade
-                panel.
+              <p className="mt-3 font-mono text-sm font-semibold text-white">Pick a coin to start</p>
+              <p className="mx-auto mt-1 max-w-[24ch] text-[11px] leading-relaxed text-mute">
+                Click any row — or paste a mint above — to open the trade panel.
               </p>
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5">
+                <span className="chip">fee-aware sizing</span>
+                <span className="chip">paper by default</span>
+              </div>
             </div>
           )}
           {activeCoin ? (
@@ -395,6 +440,29 @@ export function MarketsView() {
         imageUri={activeCoin?.imageUri}
         holdings={holdings}
       />
+    </div>
+  );
+}
+
+function HeroStat({
+  label,
+  value,
+  tone = "mute",
+}: {
+  label: string;
+  value: string;
+  tone?: "mute" | "neon";
+}) {
+  return (
+    <div className="rounded-xl border border-line/70 bg-ink-950/40 px-3 py-2 backdrop-blur-sm">
+      <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-mute-2">{label}</p>
+      <p
+        className={`mt-1 truncate font-mono text-sm ${
+          tone === "neon" ? "text-neon" : "text-zinc-100"
+        }`}
+      >
+        {value}
+      </p>
     </div>
   );
 }

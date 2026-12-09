@@ -31,6 +31,33 @@ export type AppSettings = {
   stopLossPct: number;
   currency: "SOL" | "USD" | "USDC";
   notificationSound: boolean;
+
+  // --- Smarter sizing -------------------------------------------------
+  /** "cap" = size at the per-coin cap; "risk" = size so a stop-out loses
+   *  riskPerTradePct of the balance. */
+  sizingMode: "cap" | "risk";
+  /** % of spendable balance risked on one trade when sizingMode is "risk". */
+  riskPerTradePct: number;
+
+  // --- Entry guards ---------------------------------------------------
+  /** Reject an entry whose quoted price impact exceeds this %. 0 = off. */
+  maxPriceImpactPct: number;
+  /** Skip coins from creators with this many losses and no wins. */
+  blacklistRepeatLosers: boolean;
+
+  // --- Loss-streak cooldown -------------------------------------------
+  /** Pause new entries after this many consecutive losses. 0 = off. */
+  lossStreakLimit: number;
+  /** How long the pause lasts. */
+  cooldownMinutes: number;
+
+  // --- Smart exits ----------------------------------------------------
+  /** Arm a break-even stop once unrealized gain reaches this %. 0 = off. */
+  breakEvenAtPct: number;
+  /** Trail this far below the peak gain once in profit. 0 = off. */
+  trailingStopPct: number;
+  /** Sell half at this gain, let the rest run. 0 = off. */
+  partialTpPct: number;
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -52,6 +79,15 @@ export const DEFAULT_SETTINGS: AppSettings = {
   stopLossPct: 15,
   currency: "SOL",
   notificationSound: true,
+  sizingMode: "cap",
+  riskPerTradePct: 2,
+  maxPriceImpactPct: 12,
+  blacklistRepeatLosers: true,
+  lossStreakLimit: 3,
+  cooldownMinutes: 30,
+  breakEvenAtPct: 12,
+  trailingStopPct: 12,
+  partialTpPct: 0,
 };
 
 export function isPublicRpc(url: string): boolean {
@@ -134,6 +170,15 @@ export function loadSettings(accountId: string | null): AppSettings {
       stopLossPct: numInRange(parsed.stopLossPct, 15, 0.1, 1_000_000),
       currency: (parsed.currency === "USD" || parsed.currency === "USDC") ? parsed.currency : "SOL",
       notificationSound: parsed.notificationSound !== false,
+      sizingMode: parsed.sizingMode === "risk" ? "risk" : "cap",
+      riskPerTradePct: numInRange(parsed.riskPerTradePct, 2, 0.1, 100),
+      maxPriceImpactPct: numInRange(parsed.maxPriceImpactPct, 12, 0, 100),
+      blacklistRepeatLosers: parsed.blacklistRepeatLosers !== false,
+      lossStreakLimit: Math.round(numInRange(parsed.lossStreakLimit, 3, 0, 100)),
+      cooldownMinutes: numInRange(parsed.cooldownMinutes, 30, 0, 24 * 60),
+      breakEvenAtPct: numInRange(parsed.breakEvenAtPct, 12, 0, 1_000),
+      trailingStopPct: numInRange(parsed.trailingStopPct, 12, 0, 1_000),
+      partialTpPct: numInRange(parsed.partialTpPct, 0, 0, 1_000),
     };
   } catch {
     return DEFAULT_SETTINGS;

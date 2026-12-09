@@ -158,15 +158,15 @@ export function HttpErrorView({ code, note }: { code: HttpErrorCode; note?: stri
         </div>
 
         {/* What happened */}
-        <section className={`rounded-xl border ${toneBorder} glass p-4`}>
+        <section className={`panel border ${toneBorder} p-4`}>
           <p className="font-mono text-[10px] uppercase tracking-widest text-mute">What happened</p>
           <p className="mt-1.5 text-sm leading-relaxed text-zinc-200">{meta.what}</p>
         </section>
 
         <div className="grid gap-4 sm:grid-cols-2">
           {/* Likely causes */}
-          <section className="rounded-xl border border-line glass p-4">
-            <p className="font-mono text-[10px] uppercase tracking-widest text-mute">Likely causes</p>
+          <section className="panel p-4">
+            <p className="kicker">Likely causes</p>
             <ul className="mt-2 space-y-1.5">
               {meta.causes.map((c) => (
                 <li key={c} className="flex gap-2 text-xs text-mute">
@@ -178,8 +178,8 @@ export function HttpErrorView({ code, note }: { code: HttpErrorCode; note?: stri
           </section>
 
           {/* What you can do */}
-          <section className="rounded-xl border border-line glass p-4">
-            <p className="font-mono text-[10px] uppercase tracking-widest text-mute">What you can do</p>
+          <section className="panel p-4">
+            <p className="kicker">What you can do</p>
             <ul className="mt-2 space-y-1.5">
               {meta.fixes.map((f) => (
                 <li key={f} className="flex gap-2 text-xs text-mute">
@@ -192,8 +192,8 @@ export function HttpErrorView({ code, note }: { code: HttpErrorCode; note?: stri
         </div>
 
         {/* Diagnostics */}
-        <section className="rounded-xl border border-line glass p-4">
-          <p className="font-mono text-[10px] uppercase tracking-widest text-mute">Diagnostics (included in your notification log)</p>
+        <section className="panel p-4">
+          <p className="kicker">Diagnostics (included in your notification log)</p>
           <dl className="mt-2 grid grid-cols-1 gap-x-6 gap-y-1 font-mono text-[11px] sm:grid-cols-2">
             {[
               ["Path", d?.path ?? "—"],
@@ -215,23 +215,13 @@ export function HttpErrorView({ code, note }: { code: HttpErrorCode; note?: stri
 
         {/* Actions */}
         <div className="flex flex-wrap justify-center gap-2">
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-            className="press min-h-11 rounded-lg border border-neon/50 bg-neon/10 px-6 py-2.5 font-mono text-sm font-semibold text-neon hover:bg-neon/20"
-          >
+          <button type="button" onClick={() => window.location.reload()} className="btn-primary">
             ↻ Retry
           </button>
-          <Link
-            href="/"
-            className="press flex min-h-11 items-center rounded-lg border border-line bg-ink-850 px-6 py-2.5 font-mono text-sm text-mute hover:border-neon hover:text-neon"
-          >
+          <Link href="/" className="btn-outline">
             Markets
           </Link>
-          <Link
-            href="/positions"
-            className="press flex min-h-11 items-center rounded-lg border border-line bg-ink-850 px-6 py-2.5 font-mono text-sm text-mute hover:border-neon hover:text-neon"
-          >
+          <Link href="/positions" className="btn-outline">
             Positions
           </Link>
         </div>

@@ -14,23 +14,20 @@ export default function Error({
   }, [error]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-ink-950 p-4">
-      <div className="w-full max-w-md rounded border border-danger/40 bg-ink-800 p-6">
-        <h2 className="font-mono text-lg text-danger">Something went wrong</h2>
-        <p className="mt-2 text-sm text-mute">
+    <div className="app-backdrop grid min-h-screen place-items-center p-4">
+      <div className="panel w-full max-w-md p-6">
+        <span className="chip-danger">Unexpected error</span>
+        <h2 className="mt-3 text-xl font-semibold text-white">Something went wrong</h2>
+        <p className="mt-2 text-sm leading-relaxed text-mute">
           The dashboard hit an unexpected error. Your positions and settings are stored locally
           and are safe.
         </p>
         {error.message && (
-          <pre className="mt-3 max-h-40 overflow-auto rounded bg-ink-900 p-3 font-mono text-[11px] text-danger">
+          <pre className="mt-4 max-h-40 overflow-auto rounded-lg border border-danger/25 bg-ink-950/80 p-3 font-mono text-[11px] text-danger scroll-thin">
             {error.message}
           </pre>
         )}
-        <button
-          type="button"
-          onClick={reset}
-          className="mt-4 rounded bg-neon px-4 py-2 font-mono text-sm text-ink-950"
-        >
+        <button type="button" onClick={reset} className="btn-primary mt-5 w-full">
           Try again
         </button>
       </div>

@@ -520,11 +520,14 @@ export function StartBotModal({ open, onClose }: Props) {
               </div>
               {plan ? (
                 plan.ok ? (
-                  <p className="text-[11px] text-mute">
+                  <p className="break-words text-[11px] text-mute">
                     {plan.perPositionSol.toFixed(4)} SOL/coin · up to {plan.maxOpenPositions}{" "}
-                    open · fees ≈ {plan.roundTripCostPct.toFixed(1)}% per round trip
-                    (break-even +{plan.breakEvenPct.toFixed(1)}%) · TP {plan.recommendedTpPct}% / SL{" "}
-                    {plan.recommendedSlPct}%
+                    open · fees ≈{" "}
+                    <span className={plan.roundTripCostPct > 15 ? "text-warn" : "text-white"}>
+                      {plan.roundTripCostPct.toFixed(1)}%
+                    </span>{" "}
+                    per round trip (break-even +{plan.breakEvenPct.toFixed(1)}%) · TP{" "}
+                    {plan.recommendedTpPct}% / SL {plan.recommendedSlPct}%
                   </p>
                 ) : (
                   plan.warnings.map((w) => (
@@ -600,7 +603,7 @@ export function StartBotModal({ open, onClose }: Props) {
           </label>
         </div>
 
-        <div className="sticky bottom-0 flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line-soft bg-ink-850/90 px-4 py-3 backdrop-blur">
+        <div className="safe-bottom sticky bottom-0 flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line-soft bg-ink-850/90 px-4 py-3 backdrop-blur">
           <p className="mr-auto max-w-[60%] font-mono text-[11px] text-mute">
             {!wallet.connected
               ? "Connect wallet to start."
@@ -667,30 +670,42 @@ function Field({
   min: number;
   onChange: (v: number) => void;
 }) {
+  // Keep the raw text as a draft while the field is focused. Committing on
+  // every keystroke made values like "0.0266" impossible to type: "0." parses
+  // to 0, got clamped to the minimum, and the field jumped away from the user.
+  const [draft, setDraft] = useState(String(value));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) setDraft(String(value));
+  }, [value, focused]);
+
   return (
     <label className="block space-y-1">
       <span className="font-mono text-[10px] uppercase tracking-widest text-mute">{label}</span>
       <input
         type="number"
-        value={value}
+        value={draft}
         step={step}
         min={min}
         inputMode="decimal"
+        onFocus={() => setFocused(true)}
         onChange={(e) => {
           const raw = e.target.value;
-          if (raw === "" || raw === "-") {
-            onChange(min);
-            return;
-          }
+          setDraft(raw);
+          if (raw === "" || raw === "-" || raw === ".") return;
           const n = Number(raw);
-          if (!Number.isFinite(n)) return;
-          onChange(n < min ? min : n);
+          if (!Number.isFinite(n) || n < min) return;
+          onChange(n);
         }}
-        onBlur={(e) => {
-          const n = Number(e.target.value);
-          if (Number.isFinite(n) && n < min) onChange(min);
+        onBlur={() => {
+          setFocused(false);
+          const n = Number(draft);
+          const next = draft !== "" && Number.isFinite(n) ? Math.max(min, n) : value;
+          setDraft(String(next));
+          if (next !== value) onChange(next);
         }}
-        className="w-full rounded-md border border-line bg-ink-850 px-3 py-1.5 font-mono text-sm focus:border-neon focus:bg-ink-900 focus:outline-none"
+        className="min-h-11 w-full rounded-md border border-line bg-ink-850 px-3 py-2 font-mono text-base focus:border-neon focus:bg-ink-900 focus:outline-none sm:text-sm"
       />
     </label>
   );

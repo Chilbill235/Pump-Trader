@@ -4,6 +4,7 @@ import { appendBotLog } from "./bot-log";
 import { computeTradePlan, liveTradeSizeSol } from "./risk-sizing";
 import { loadPositions } from "./positions";
 import { loadLearningSnapshot } from "./learning";
+import { loadClosedTrades } from "./stats";
 import { recordMomentumSample, type CoinMomentum } from "./momentum";
 import {
   appendPipelineLog,
@@ -24,6 +25,20 @@ import {
 } from "./pipeline";
 import type { AppSettings } from "./settings";
 import type { PipelineCandidate, PipelineLogEntry, PumpCoin } from "./types";
+
+function creatorStatsOf(
+  accountId: string,
+): Record<string, { wins: number; losses: number }> {
+  const out: Record<string, { wins: number; losses: number }> = {};
+  for (const t of loadClosedTrades(accountId)) {
+    if (!t.creator) continue;
+    const rec = out[t.creator] ?? { wins: 0, losses: 0 };
+    if (t.pnlSol > 0) rec.wins += 1;
+    else if (t.pnlSol < 0) rec.losses += 1;
+    out[t.creator] = rec;
+  }
+  return out;
+}
 
 function openCostByMint(accountId: string): Record<string, number> {
   const out: Record<string, number> = {};
@@ -105,6 +120,7 @@ export function runPipelineForList(args: {
     availableSol: freeCash,
     now,
     momentumByMint,
+    creatorStats: settings.blacklistRepeatLosers ? creatorStatsOf(accountId) : undefined,
     learning: loadLearningSnapshot(accountId),
   });
 

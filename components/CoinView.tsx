@@ -123,7 +123,7 @@ export function CoinView({ mint }: { mint: string }) {
               <div className="flex items-start gap-3">
                 <CoinImage src={meta?.imageUri ?? null} alt={symbol} size={64} className="shadow-neon-sm" />
                 <div className="min-w-0 flex-1">
-                  <h1 className="text-xl font-semibold leading-tight sm:text-2xl">
+                  <h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-[1.7rem]">
                     {name}{" "}
                     <span className="font-mono text-sm text-mute sm:text-base">${symbol}</span>
                   </h1>

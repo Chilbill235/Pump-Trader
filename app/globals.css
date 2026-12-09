@@ -1,35 +1,51 @@
+/* Loaded at runtime (not build time) so offline/CI builds never fail on a
+   font fetch. Falls back to the system stack automatically. */
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap");
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
   color-scheme: dark;
-  --neon: #39ff88;
-  --neon-soft: rgba(57, 255, 136, 0.12);
-  --neon-glow: rgba(57, 255, 136, 0.45);
-  --warn: #f59e0b;
-  --danger: #ef4444;
-  --info: #38bdf8;
-  --ink-950: #05060a;
-  --ink-900: #0d1017;
-  --ink-850: #10141e;
-  --ink-800: #141824;
-  --ink-700: #1c2230;
-  --ink-600: #242a38;
-  --line: #242a38;
-  --line-soft: #1a1f2c;
-  --mute: #8a93a6;
-  --mute-2: #6b7384;
+  --neon: #3dff9a;
+  --neon-soft: rgba(61, 255, 154, 0.12);
+  --neon-glow: rgba(61, 255, 154, 0.45);
+  --warn: #ffc45c;
+  --danger: #ff5470;
+  --info: #4cc9ff;
+  --iris: #a78bfa;
+  --ink-950: #04050a;
+  --ink-900: #0a0d15;
+  --ink-850: #0e121c;
+  --ink-800: #131824;
+  --ink-750: #171d2b;
+  --ink-700: #1d2434;
+  --ink-600: #273044;
+  --line: #232b3d;
+  --line-soft: #161c29;
+  --mute: #8f98ad;
+  --mute-2: #6a7286;
+  --header-h: 3.75rem;
+}
+
+html {
+  scroll-padding-top: calc(var(--header-h) + 1rem);
 }
 
 html,
 body {
   height: 100%;
   background: var(--ink-950);
-  color: #e8eaed;
+  color: #e9ecf2;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: rgba(61, 255, 154, 0.24);
+  color: #ffffff;
 }
 
 body {
@@ -39,11 +55,37 @@ body {
   overscroll-behavior-y: contain;
   padding-top: env(safe-area-inset-top);
   padding-bottom: env(safe-area-inset-bottom);
+  background-color: var(--ink-950);
   background-image:
-    radial-gradient(circle at 12% -8%, rgba(57, 255, 136, 0.05), transparent 35%),
-    radial-gradient(circle at 88% 4%, rgba(14, 165, 233, 0.04), transparent 40%),
-    radial-gradient(circle at 50% 110%, rgba(168, 85, 247, 0.03), transparent 50%);
+    radial-gradient(900px circle at 8% -10%, rgba(61, 255, 154, 0.07), transparent 60%),
+    radial-gradient(800px circle at 92% 0%, rgba(76, 201, 255, 0.055), transparent 62%),
+    radial-gradient(900px circle at 50% 115%, rgba(167, 139, 250, 0.045), transparent 60%),
+    linear-gradient(180deg, #06080e 0%, #04050a 55%, #04050a 100%);
   background-attachment: fixed;
+}
+
+/* Faint blueprint grid, painted behind content and above the base gradient. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(61, 255, 154, 0.028) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(61, 255, 154, 0.028) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse 90% 60% at 50% 0%, #000 20%, transparent 80%);
+  -webkit-mask-image: radial-gradient(ellipse 90% 60% at 50% 0%, #000 20%, transparent 80%);
+}
+
+/* Trading UIs need aligned digits. */
+.font-mono,
+.num,
+table,
+input[type="number"] {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1, "zero" 1;
 }
 
 /* Tighter buttons / inputs on mobile so they fit the screen. */
@@ -82,19 +124,19 @@ input[type="number"] {
   background: transparent;
 }
 .scroll-thin::-webkit-scrollbar-thumb {
-  background: #2a3142;
+  background: #273044;
   border-radius: 99px;
   border: 2px solid transparent;
   background-clip: padding-box;
 }
 .scroll-thin::-webkit-scrollbar-thumb:hover {
-  background: #3a4358;
+  background: #3b465e;
   background-clip: padding-box;
   border: 2px solid transparent;
 }
 * {
   scrollbar-width: thin;
-  scrollbar-color: #2a3142 transparent;
+  scrollbar-color: #273044 transparent;
 }
 
 /* Subtle radial backdrop for the top of every page. */
@@ -176,7 +218,7 @@ input[type="number"] {
 
 /* Gradient text for hero numbers / brand. */
 .text-gradient {
-  background: linear-gradient(135deg, #39ff88 0%, #0ea5e9 100%);
+  background: linear-gradient(135deg, #3dff9a 0%, #0ea5e9 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -266,7 +308,7 @@ input[type="number"] {
 @layer base {
   :focus { outline: none; }
   :focus-visible {
-    outline: 2px solid #39ff88;
+    outline: 2px solid #3dff9a;
     outline-offset: 2px;
     border-radius: 4px;
   }
@@ -274,16 +316,16 @@ input[type="number"] {
   select:focus-visible,
   textarea:focus-visible {
     outline: none;
-    box-shadow: 0 0 0 2px #39ff88;
+    box-shadow: 0 0 0 2px #3dff9a;
   }
   button:focus-visible,
   a:focus-visible {
-    outline: 2px solid #39ff88;
+    outline: 2px solid #3dff9a;
     outline-offset: 2px;
   }
   input[type="checkbox"]:focus-visible,
   input[type="radio"]:focus-visible {
-    box-shadow: 0 0 0 2px #39ff88;
+    box-shadow: 0 0 0 2px #3dff9a;
   }
 }
 
@@ -293,10 +335,10 @@ input[type="number"] {
   100% { background-position: 200% 0; }
 }
 .skeleton {
-  background: linear-gradient(90deg, #1c2230 0%, #2a3142 50%, #1c2230 100%);
+  background: linear-gradient(90deg, #141a26 0%, #232c3f 50%, #141a26 100%);
   background-size: 200% 100%;
   animation: shimmer 1.4s linear infinite;
-  border-radius: 6px;
+  border-radius: 8px;
 }
 
 /* PWA standalone adjustments. */
@@ -364,6 +406,117 @@ body.modal-open {
 }
 .pop-in {
   animation: pop-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* ------------------------------------------------------------------ *
+ * Design system v2 — surfaces, controls and typography primitives.
+ * These are additive: existing utility classes keep working.
+ * ------------------------------------------------------------------ */
+@layer components {
+  .panel {
+    @apply relative overflow-hidden rounded-card border border-line/70 shadow-card;
+    background:
+      linear-gradient(180deg, rgba(19, 24, 36, 0.92) 0%, rgba(10, 13, 21, 0.94) 100%);
+    backdrop-filter: blur(14px) saturate(130%);
+    -webkit-backdrop-filter: blur(14px) saturate(130%);
+  }
+
+  .panel-head {
+    @apply flex items-center justify-between gap-3 border-b border-line-soft/90 px-4 py-3;
+    background: linear-gradient(180deg, rgba(23, 29, 43, 0.75), rgba(14, 18, 28, 0.35));
+  }
+
+  .card-lift {
+    @apply transition-all duration-200 ease-snap;
+  }
+  .card-lift:hover {
+    @apply -translate-y-0.5 border-neon/25 shadow-card-hover;
+  }
+
+  .kicker {
+    @apply font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-mute;
+  }
+
+  .hairline {
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(61, 255, 154, 0.22), var(--line), transparent);
+  }
+
+  .btn {
+    @apply inline-flex min-h-9 items-center justify-center gap-2 rounded-lg border px-3.5 py-2 font-mono text-xs font-semibold transition-all duration-150 ease-snap focus-visible:outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-40;
+  }
+
+  .btn-primary {
+    @apply inline-flex min-h-9 items-center justify-center gap-2 rounded-lg border border-neon/50 bg-gradient-to-br from-neon to-emerald-400 px-3.5 py-2 font-mono text-xs font-bold text-ink-950 shadow-[0_0_20px_-8px_rgba(61,255,154,0.85)] transition-all duration-150 ease-snap hover:shadow-[0_0_30px_-6px_rgba(61,255,154,0.95)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon disabled:pointer-events-none disabled:opacity-40;
+  }
+
+  .btn-outline {
+    @apply inline-flex min-h-9 items-center justify-center gap-2 rounded-lg border border-line bg-ink-850/80 px-3.5 py-2 font-mono text-xs font-semibold text-mute transition-all duration-150 ease-snap hover:border-neon/50 hover:bg-ink-800 hover:text-neon focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon disabled:pointer-events-none disabled:opacity-40;
+  }
+
+  .btn-ghost {
+    @apply inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-transparent px-2.5 py-2 font-mono text-xs text-mute transition-colors duration-150 hover:bg-ink-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon;
+  }
+
+  .btn-danger {
+    @apply inline-flex min-h-9 items-center justify-center gap-2 rounded-lg border border-danger/45 bg-danger/10 px-3.5 py-2 font-mono text-xs font-semibold text-danger transition-all duration-150 ease-snap hover:border-danger hover:bg-danger/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger disabled:pointer-events-none disabled:opacity-40;
+  }
+
+  .field {
+    @apply w-full rounded-lg border border-line bg-ink-900/80 px-3 py-2 font-mono text-sm text-white outline-none transition-colors duration-150 placeholder:text-mute-2 focus:border-neon/70 focus:bg-ink-850 focus:shadow-[0_0_0_3px_rgba(61,255,154,0.10)];
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-md border border-line bg-ink-850/80 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-mute;
+  }
+  .chip-neon {
+    @apply inline-flex items-center gap-1 rounded-md border border-neon/40 bg-neon/5 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-neon;
+  }
+  .chip-warn {
+    @apply inline-flex items-center gap-1 rounded-md border border-warn/40 bg-warn/5 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-warn;
+  }
+  .chip-danger {
+    @apply inline-flex items-center gap-1 rounded-md border border-danger/40 bg-danger/5 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-danger;
+  }
+
+  .stat-tile {
+    @apply relative overflow-hidden rounded-xl border border-line/70 p-3;
+    background: linear-gradient(180deg, rgba(23, 29, 43, 0.7), rgba(10, 13, 21, 0.7));
+  }
+
+  .sheen {
+    @apply relative overflow-hidden;
+  }
+  .sheen::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(100deg, transparent 25%, rgba(255, 255, 255, 0.16) 45%, transparent 65%);
+    transform: translateX(-120%);
+    animation: sheen 4.5s ease-in-out infinite;
+    pointer-events: none;
+  }
+}
+
+@keyframes sheen {
+  0% { transform: translateX(-120%); }
+  55%, 100% { transform: translateX(220%); }
+}
+
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.page-in {
+  animation: fade-up 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-in,
+  .sheen::after {
+    animation: none;
+  }
 }
 
 /* Tooltip used by stat cards. */

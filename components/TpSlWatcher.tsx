@@ -6,7 +6,12 @@ import { useEffect, useState } from "react";
 import { ALERTS_KEY, TPSL_FIRED_KEY } from "@/lib/constants";
 import { safeReadScoped, safeWriteScoped } from "@/lib/accounts";
 import { appendBotLog } from "@/lib/bot-log";
-import { loadPositions, pnlPct, upsertPositionFromFill } from "@/lib/positions";
+import {
+  loadPositions,
+  pnlPct,
+  updatePositionTracker,
+  upsertPositionFromFill,
+} from "@/lib/positions";
 import { quoteTrade, isLikelyNotPumpCoin } from "@/lib/sdk";
 import { quoteTokenToSol } from "@/lib/token-value";
 import { simulateAndSend } from "@/lib/trade";
@@ -102,9 +107,113 @@ export function TpSlWatcher() {
         // Fall back to the run's defaults for positions the bot opened.
         const tpPct = p.takeProfitPct ?? (p.managed ? settings.takeProfitPct : null);
         const slPct = p.stopLossPct ?? (p.managed ? settings.stopLossPct : null);
+
+        // --- Trailing-stop bookkeeping ---------------------------------
+        // Remember the best unrealized gain so the stop can follow the price
+        // up instead of only sitting at a fixed loss level.
+        const peak = Math.max(p.peakPnlPct ?? pnl, pnl);
+        const peakMoved = p.peakPnlPct == null || peak > (p.peakPnlPct ?? -Infinity) + 0.25;
+        const armBreakEven =
+          settings.breakEvenAtPct > 0 &&
+          p.breakEvenArmed !== true &&
+          peak >= settings.breakEvenAtPct;
+        if (peakMoved || armBreakEven) {
+          updatePositionTracker(accountId, p.mint, {
+            peakPnlPct: peak,
+            ...(armBreakEven ? { breakEvenArmed: true } : {}),
+          });
+        }
+
+        // --- Partial take-profit ---------------------------------------
+        // Bank half at the first target, let the rest run on the trail. It
+        // needs auto-sell and a signer; otherwise it is skipped silently.
+        if (
+          settings.partialTpPct > 0 &&
+          p.tp1Done !== true &&
+          settings.autoSell &&
+          wallet.publicKey &&
+          wallet.connected &&
+          pnl >= settings.partialTpPct
+        ) {
+          const half = new BN(p.tokenAmountRaw).divn(2);
+          if (half.gtn(0)) {
+            try {
+              const { receipt } = await simulateAndSend({
+                connection,
+                wallet,
+                mint: p.mint,
+                side: "sell",
+                tokenAmountRaw: half,
+                slippagePct: settings.slippagePct,
+                paper: p.paper,
+              });
+              upsertPositionFromFill({
+                accountId,
+                mint: p.mint,
+                name: p.name,
+                symbol: p.symbol,
+                decimals: p.decimals,
+                side: "sell",
+                tokenAmountRaw: new BN(receipt.tokenAmountRaw),
+                solLamports: new BN(receipt.solLamports),
+                signature: receipt.signature,
+                paper: receipt.paper,
+              });
+              updatePositionTracker(accountId, p.mint, { tp1Done: true });
+              appendBotLog(accountId, {
+                kind: receipt.paper ? "auto_sell_paper" : "auto_sell_live",
+                mint: p.mint,
+                symbol: p.symbol,
+                signature: receipt.signature ?? undefined,
+                sizeSol: Number(new BN(receipt.solLamports).toString()) / 1e9,
+                pnlPct: pnl,
+                message: `partial take-profit: sold half at ${pnl.toFixed(1)}%`,
+              });
+              notify({
+                level: "success",
+                category: "position",
+                title: `${p.symbol} partial take-profit`,
+                body: `Sold half at +${pnl.toFixed(1)}%. The rest trails the stop.`,
+                key: `tpsl:${p.mint}:partial`,
+                href: "/positions",
+              });
+              walletData.refresh();
+              return;
+            } catch (err) {
+              appendBotLog(accountId, {
+                kind: "error",
+                mint: p.mint,
+                symbol: p.symbol,
+                message: `partial take-profit failed: ${err instanceof Error ? err.message : String(err)}`,
+              });
+            }
+          }
+        }
+
+        // --- Exit decision --------------------------------------------
+        const sl = slPct == null ? null : Math.abs(slPct);
+        const trailArmed =
+          p.breakEvenArmed === true ||
+          (settings.breakEvenAtPct > 0 && peak >= settings.breakEvenAtPct);
         let kind: AppAlert["kind"] | null = null;
-        if (tpPct != null && pnl >= tpPct) kind = "take-profit";
-        else if (slPct != null && pnl <= -Math.abs(slPct)) kind = "stop-loss";
+        let exitLabel = "";
+        if (
+          trailArmed &&
+          settings.trailingStopPct > 0 &&
+          peak - pnl >= settings.trailingStopPct
+        ) {
+          kind = "stop-loss";
+          exitLabel = "trailing stop";
+        } else if (trailArmed && pnl <= 0) {
+          kind = "stop-loss";
+          exitLabel = "break-even stop";
+        } else if (sl != null && pnl <= -sl) {
+          kind = "stop-loss";
+          exitLabel = "stop-loss";
+        } else if (tpPct != null && pnl >= tpPct) {
+          kind = "take-profit";
+          exitLabel = "take-profit";
+        }
         if (!kind) return;
 
         const pnlBucket = kind === "take-profit" ? Math.floor(pnl) : Math.ceil(pnl);
@@ -120,7 +229,7 @@ export function TpSlWatcher() {
           symbol: p.symbol,
           sizeSol: Number(new BN(p.costLamports).toString()) / 1e9,
           pnlPct: pnl,
-          message: `${kind} (${pnl.toFixed(2)}%)`,
+          message: `${exitLabel} (${pnl.toFixed(2)}%)`,
         });
         let autoSold = false;
         // The position's own paper/live flag decides how it closes. Using the
@@ -188,8 +297,8 @@ export function TpSlWatcher() {
           at: Date.now(),
           autoSold,
           message: autoSold
-            ? `${p.symbol} ${kind} hit (${pnl.toFixed(1)}%). Auto-sell ${autoSellPaper ? "paper-filled" : "submitted"}.`
-            : `${p.symbol} ${kind} hit (${pnl.toFixed(1)}%). Auto-sell ${settings.autoSell ? "failed" : "is OFF"} — this is an alert only.`,
+            ? `${p.symbol} ${exitLabel} hit (${pnl.toFixed(1)}%). Auto-sell ${autoSellPaper ? "paper-filled" : "submitted"}.`
+            : `${p.symbol} ${exitLabel} hit (${pnl.toFixed(1)}%). Auto-sell ${settings.autoSell ? "failed" : "is OFF"} — this is an alert only.`,
         };
         const next = [alert, ...loadAlerts(accountId)];
         saveAlerts(accountId, next);
@@ -197,7 +306,7 @@ export function TpSlWatcher() {
         notify({
           level: kind === "take-profit" ? "success" : "warn",
           category: "position",
-          title: `${p.symbol} ${kind === "take-profit" ? "take-profit" : "stop-loss"} hit`,
+          title: `${p.symbol} ${exitLabel} hit`,
           body: `${pnl.toFixed(2)}% · ${
             autoSold
               ? autoSellPaper
@@ -222,7 +331,7 @@ export function TpSlWatcher() {
         });
         if (typeof Notification !== "undefined" && Notification.permission === "granted") {
           try {
-            new Notification(`${p.symbol} ${kind === "take-profit" ? "TP" : "SL"} hit`, {
+            new Notification(`${p.symbol} ${exitLabel} hit`, {
               body: `${pnl.toFixed(1)}% ${autoSold ? "· auto-sell submitted" : ""}`,
               tag: `tpsl:${p.mint}:${kind}`,
               icon: "/icons/icon-192.svg",
@@ -245,7 +354,19 @@ export function TpSlWatcher() {
   // Only re-run when the relevant settings/wallet change. walletData.refresh
   // is stable enough (depends only on the connection) that we ignore it here.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connection, wallet, settings.autoSell, settings.simulateMode, settings.slippagePct, accountId]);
+  }, [
+    connection,
+    wallet,
+    settings.autoSell,
+    settings.simulateMode,
+    settings.slippagePct,
+    settings.partialTpPct,
+    settings.trailingStopPct,
+    settings.breakEvenAtPct,
+    settings.takeProfitPct,
+    settings.stopLossPct,
+    accountId,
+  ]);
 
   if (!banner) return null;
   return (

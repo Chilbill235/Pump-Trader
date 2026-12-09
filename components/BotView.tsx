@@ -20,6 +20,7 @@ import {
   getPeakEquity,
   updatePeakEquity,
   appendClosedTrade,
+  updateClosedTradeNote,
   getStartBankroll,
   setStartBankroll,
   resetStatsForNewSession,
@@ -27,6 +28,7 @@ import {
   type ClosedTrade,
   type Stats,
 } from "@/lib/stats";
+import { recordPipelineLoss } from "@/lib/pipeline-log";
 import {
   DEFAULT_BANKROLL_CONFIG,
   evaluateBankroll,
@@ -66,7 +68,7 @@ type BotSession = {
 export function BotView() {
   const wallet = useWallet();
   const { connection } = useConnection();
-  const { settings } = useSettings();
+  const { settings, update } = useSettings();
   const accountId = useActiveAccountId();
   const walletData = useWalletData();
   const [log, setLog] = useState<BotLogEntry[]>([]);
@@ -284,14 +286,10 @@ export function BotView() {
         message: `KILL SWITCH: ${result.killSwitchReason}`,
       });
       try {
-        // Only disable this account's settings.
-        const key = `pump-trader:acct:${accountId}:settings:v1`;
-        const raw = window.localStorage.getItem(key);
-        const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
-        window.localStorage.setItem(
-          key,
-          JSON.stringify({ ...parsed, autoTrade: false, autoSell: false, pipelineEnabled: false }),
-        );
+        // Only disable this account's settings. Go through the provider so the
+        // in-memory settings (and every mounted view) stop showing the bot as
+        // armed immediately, instead of waiting for a reload.
+        update({ autoTrade: false, autoSell: false, pipelineEnabled: false });
         removeScoped(accountId, BOT_SESSION_KEY);
       } catch {
         // ignore
@@ -299,7 +297,17 @@ export function BotView() {
       setSession(null);
       reload();
     }
-  }, [bankrollSol, positionsPnl, realizedLossRefValue, bankrollCfg, learning, session, accountId, reload]);
+  }, [
+    bankrollSol,
+    positionsPnl,
+    realizedLossRefValue,
+    bankrollCfg,
+    learning,
+    session,
+    accountId,
+    reload,
+    update,
+  ]);
 
   const seenTradeIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
@@ -319,19 +327,30 @@ export function BotView() {
       if (!pos) continue;
       const costSol = bnToSol(new BN(pos.costLamports));
       const solOut = e.sizeSol ?? 0;
-      const pnlSol = solOut - costSol;
-      const pnlPct = costSol > 0 ? (pnlSol / costSol) * 100 : 0;
+      // A partial take-profit sells half the position, so the remaining
+      // position's cost basis is no longer the basis of this fill. Reconstruct
+      // the sold cost from the realized % the watcher logged.
+      const isPartial = /partial take-profit/i.test(e.message);
+      const solIn =
+        isPartial && e.pnlPct != null && e.pnlPct > -100
+          ? Math.max(1e-9, solOut / (1 + e.pnlPct / 100))
+          : costSol;
+      const pnlSol = solOut - solIn;
+      const pnlPct = solIn > 0 ? (pnlSol / solIn) * 100 : 0;
       appendClosedTrade(accountId, {
         mint: e.mint,
         symbol: pos.symbol,
         ts: e.ts,
-        solIn: costSol,
+        solIn,
         solOut,
         pnlSol,
         pnlPct,
         paper: e.kind === "sell_paper" || e.kind === "auto_sell_paper",
         holdingMinutes: Math.max(0, (e.ts - pos.updatedAt) / 60000),
+        creator: pos.creator,
       });
+      // Feed the hard daily-loss breaker with real realized losses.
+      if (pnlSol < 0) recordPipelineLoss(accountId, -pnlSol, e.ts);
       // Notify on closed trade
       const isTp = pos.takeProfitPct != null && pnlPct >= pos.takeProfitPct;
       const isSl = pos.stopLossPct != null && pnlPct <= -pos.stopLossPct;
@@ -393,13 +412,7 @@ export function BotView() {
     appendBotLog(accountId, { kind: "stop", message: "Bot stopped manually from the Bot page." });
     try {
       // Disable auto-trading for this account so the pipeline halts too.
-      const key = `pump-trader:acct:${accountId}:settings:v1`;
-      const raw = window.localStorage.getItem(key);
-      const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
-      window.localStorage.setItem(
-        key,
-        JSON.stringify({ ...parsed, autoTrade: false, autoSell: false }),
-      );
+      update({ autoTrade: false, autoSell: false });
       removeScoped(accountId, BOT_SESSION_KEY);
     } catch {
       removeScoped(accountId, BOT_SESSION_KEY);
@@ -421,7 +434,8 @@ export function BotView() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold sm:text-2xl">
+          <p className="kicker text-neon">Autonomous</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-[1.75rem]">
             <span className="text-gradient">Bot</span>
           </h1>
           <p className="max-w-2xl text-xs text-mute sm:text-sm">
@@ -503,6 +517,76 @@ export function BotView() {
         />
       </div>
 
+      {closedTrades.length > 0 ? (
+        <section className="panel">
+          <header className="panel-head">
+            <h2 className="font-mono text-[11px] uppercase tracking-widest text-mute">
+              Performance
+            </h2>
+            <span className="kicker">{closedTrades.length} closed</span>
+          </header>
+          <div className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-3 lg:grid-cols-6">
+            <PerfTile
+              label="Profit factor"
+              value={stats.profitFactor > 0 ? stats.profitFactor.toFixed(2) : "—"}
+              tone={
+                stats.profitFactor >= 1.5
+                  ? "text-neon"
+                  : stats.profitFactor > 0 && stats.profitFactor < 1
+                    ? "text-danger"
+                    : "text-white"
+              }
+              hint="gross wins / gross losses"
+            />
+            <PerfTile
+              label="Expectancy"
+              value={`${stats.expectancySol >= 0 ? "+" : ""}${stats.expectancySol.toFixed(4)}`}
+              tone={
+                stats.expectancySol > 0
+                  ? "text-neon"
+                  : stats.expectancySol < 0
+                    ? "text-danger"
+                    : "text-white"
+              }
+              hint="avg SOL per trade"
+            />
+            <PerfTile
+              label="Win rate"
+              value={`${(stats.winRate * 100).toFixed(0)}%`}
+              tone={stats.winRate >= 0.5 ? "text-neon" : "text-warn"}
+              hint={`${stats.wins}W / ${stats.losses}L`}
+            />
+            <PerfTile
+              label="Loss streak"
+              value={String(stats.consecutiveLosses)}
+              tone={
+                settings.lossStreakLimit > 0 &&
+                stats.consecutiveLosses >= settings.lossStreakLimit
+                  ? "text-danger"
+                  : "text-white"
+              }
+              hint={
+                settings.lossStreakLimit > 0
+                  ? `cooldown at ${settings.lossStreakLimit}`
+                  : "cooldown off"
+              }
+            />
+            <PerfTile
+              label="Avg hold"
+              value={`${Math.round(stats.avgHoldMinutes)}m`}
+              tone="text-white"
+              hint={`${stats.consecutiveWins} win streak`}
+            />
+            <PerfTile
+              label="Best / worst"
+              value={`${stats.bestTradeSol.toFixed(3)} / ${stats.worstTradeSol.toFixed(3)}`}
+              tone={stats.bestTradeSol + stats.worstTradeSol >= 0 ? "text-neon" : "text-warn"}
+              hint="SOL per trade"
+            />
+          </div>
+        </section>
+      ) : null}
+
       <section className="overflow-hidden rounded-xl border border-line glass">
         <header className="flex items-center justify-between border-b border-line-soft bg-ink-850/80 px-3 py-2 backdrop-blur">
           <h2 className="font-mono text-[11px] uppercase tracking-widest text-mute">
@@ -525,7 +609,6 @@ export function BotView() {
             value={bankrollCfg.equityFloorSol}
             step={0.01}
             min={0}
-            max={50}
             onChange={(v) => updateCfg({ equityFloorSol: v })}
           />
           <CfgField
@@ -541,7 +624,6 @@ export function BotView() {
             value={bankrollCfg.maxLossPerSessionSol}
             step={0.05}
             min={0}
-            max={50}
             onChange={(v) => updateCfg({ maxLossPerSessionSol: v })}
           />
         </div>
@@ -685,6 +767,14 @@ export function BotView() {
                 ) : (
                   <span className="rounded-md border border-neon/30 bg-neon/5 px-1 py-0.5 text-[10px] text-neon">live</span>
                 )}
+                <TradeNote
+                  trade={t}
+                  onSave={(notes) => {
+                    if (!accountId) return;
+                    updateClosedTradeNote(accountId, { mint: t.mint, ts: t.ts, notes });
+                    reload();
+                  }}
+                />
               </li>
             ))}
           </ul>
@@ -785,6 +875,85 @@ export function BotView() {
         }}
       />
     </div>
+  );
+}
+
+function PerfTile({
+  label,
+  value,
+  tone,
+  hint,
+}: {
+  label: string;
+  value: string;
+  tone: string;
+  hint: string;
+}) {
+  return (
+    <div className="rounded-md border border-line bg-ink-850/70 px-2.5 py-2">
+      <p className="font-mono text-[9px] uppercase tracking-widest text-mute">{label}</p>
+      <p className={`mt-0.5 truncate font-mono text-sm ${tone}`}>{value}</p>
+      <p className="truncate text-[10px] text-mute-2">{hint}</p>
+    </div>
+  );
+}
+
+function TradeNote({
+  trade,
+  onSave,
+}: {
+  trade: ClosedTrade;
+  onSave: (notes: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState(trade.notes ?? "");
+  useEffect(() => {
+    setText(trade.notes ?? "");
+  }, [trade.notes]);
+  return (
+    <span className="basis-full">
+      {open ? (
+        <span className="mt-1 flex items-center gap-1.5">
+          <input
+            value={text}
+            onChange={(e) => setText(e.target.value.slice(0, 140))}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                onSave(text);
+                setOpen(false);
+              }
+              if (e.key === "Escape") {
+                setText(trade.notes ?? "");
+                setOpen(false);
+              }
+            }}
+            placeholder="Why did this trade work or fail?"
+            maxLength={140}
+            autoFocus
+            className="min-w-0 flex-1 rounded border border-line bg-ink-850 px-2 py-1 font-mono text-[11px] text-white outline-none focus:border-neon"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              onSave(text);
+              setOpen(false);
+            }}
+            className="press rounded border border-neon/40 bg-neon/10 px-2 py-1 font-mono text-[10px] text-neon"
+          >
+            save
+          </button>
+        </span>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="mt-0.5 block max-w-full truncate text-left font-mono text-[10px] text-mute-2 hover:text-neon"
+          title={trade.notes ? "Edit journal note" : "Add a journal note"}
+        >
+          {trade.notes ? `✎ ${trade.notes}` : "+ note"}
+        </button>
+      )}
+    </span>
   );
 }
 
@@ -907,41 +1076,50 @@ function CfgField({
   value,
   step,
   min,
-  max,
+  max = Number.POSITIVE_INFINITY,
   onChange,
 }: {
   label: string;
   value: number;
   step: number;
   min: number;
-  max: number;
+  max?: number;
   onChange: (v: number) => void;
 }) {
+  // Draft while focused so intermediate values ("0.", "0.02") are typeable.
+  const [draft, setDraft] = useState(String(value));
+  const [focused, setFocused] = useState(false);
+  useEffect(() => {
+    if (!focused) setDraft(String(value));
+  }, [value, focused]);
+  const clamp = (n: number) => Math.min(max, Math.max(min, n));
   return (
     <label className="block space-y-1">
       <span className="font-mono text-[10px] uppercase tracking-widest text-mute">{label}</span>
       <input
         type="number"
-        value={value}
+        value={draft}
         step={step}
         min={min}
-        max={max}
+        max={Number.isFinite(max) ? max : undefined}
         inputMode="decimal"
+        onFocus={() => setFocused(true)}
         onChange={(e) => {
-          const n = Number(e.target.value);
-          if (!Number.isFinite(n)) return;
-          onChange(Math.min(max, Math.max(min, n)));
+          const raw = e.target.value;
+          setDraft(raw);
+          if (raw === "" || raw === "-" || raw === ".") return;
+          const n = Number(raw);
+          if (!Number.isFinite(n) || n < min) return;
+          onChange(clamp(n));
         }}
-        onBlur={(e) => {
-          const n = Number(e.target.value);
-          if (!Number.isFinite(n)) return;
-          const clamped = Math.min(max, Math.max(min, n));
-          if (clamped !== n) {
-            e.currentTarget.value = String(clamped);
-            onChange(clamped);
-          }
+        onBlur={() => {
+          setFocused(false);
+          const n = Number(draft);
+          const next = draft !== "" && Number.isFinite(n) ? clamp(n) : value;
+          setDraft(String(next));
+          if (next !== value) onChange(next);
         }}
-        className="w-full rounded-md border border-line bg-ink-850 px-3 py-1.5 font-mono text-sm focus:border-neon focus:bg-ink-900 focus:outline-none"
+        className="min-h-11 w-full rounded-md border border-line bg-ink-850 px-3 py-2 font-mono text-base focus:border-neon focus:bg-ink-900 focus:outline-none sm:text-sm"
       />
     </label>
   );
