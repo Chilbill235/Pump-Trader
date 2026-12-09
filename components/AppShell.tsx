@@ -15,7 +15,11 @@ import { useWalletData } from "./WalletDataProvider";
 import { NotificationBell, ToastBanner, NotificationPanel } from "./NotificationCenter";
 import { notify } from "./NotificationProvider";
 import { useInstallPrompt } from "./useInstallPrompt";
-import { loadAccountProfile, saveAccountProfile } from "@/lib/profile";
+import {
+  announceProfileChange,
+  saveAccountProfile,
+  useAccountProfile,
+} from "@/lib/profile";
 import { shortenAddress } from "@/lib/format";
 import { ConnectWalletButton } from "./ConnectWalletButton";
 import { NavIcon, type NavIconName } from "./icons/NavIcon";
@@ -270,7 +274,7 @@ function Header(props: {
   onRemove: (id: string) => void;
 }) {
   const { activeAccount: headerAccount } = useAccounts();
-  const headerProfile = useMemo(() => loadAccountProfile(props.activeId), [props.activeId]);
+  const headerProfile = useAccountProfile(props.activeId);
   const mobileAccent = headerProfile?.color ?? "#39ff88";
   const mobileInitial = (headerAccount?.username ?? "?").slice(0, 1).toUpperCase();
   return (
@@ -305,7 +309,7 @@ function Header(props: {
               <path d="M2 11l3-6 3 3 3-7 3 9" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </span>
-          <span className="flex flex-col leading-none">
+          <span className="hidden flex-col leading-none min-[480px]:flex">
             <span className="font-mono text-[15px] font-semibold tracking-[0.2em]">
               <span className="text-gradient">PUMP</span>
               <span className="ml-1.5 text-white">TRADER</span>
@@ -390,7 +394,7 @@ function Header(props: {
                   className="flex h-7 w-7 items-center justify-center rounded-full font-mono text-xs font-bold text-ink-950"
                   style={{ backgroundColor: mobileAccent, boxShadow: `0 0 10px ${mobileAccent}55` }}
                 >
-                  {mobileInitial}
+                  {headerProfile?.emoji ?? mobileInitial}
                 </span>
                 {props.walletOk ? (
                   <span aria-hidden className="live-pulse absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border border-ink-900 bg-neon" />
@@ -448,7 +452,7 @@ function BalanceChip(props: {
           : "Wallet balance"
       }
       data-tip-pos="bottom"
-      className="press inline-flex items-center gap-1.5 rounded-md border border-line bg-ink-800/80 px-2 py-1.5 font-mono text-xs hover:border-neon hover:bg-ink-800 sm:px-2.5"
+      className="press inline-flex max-w-[35vw] items-center gap-1.5 rounded-md border border-line bg-ink-800/80 px-2 py-1.5 font-mono text-xs hover:border-neon hover:bg-ink-800 sm:max-w-none sm:px-2.5"
     >
       <span aria-hidden className="relative flex h-1.5 w-1.5">
         {props.live ? (
@@ -461,7 +465,7 @@ function BalanceChip(props: {
         )}
       </span>
       <span aria-hidden className="text-neon">◎</span>
-      <span className="text-zinc-100">
+      <span className="min-w-0 truncate text-zinc-100">
         {display == null ? (
           <span className="inline-block h-3 w-12 rounded skeleton align-middle" />
         ) : (
@@ -665,7 +669,7 @@ function ProfileMenu(props: {
 }) {
   const { activeAccount } = useAccounts();
   const install = useInstallPrompt();
-  const profile = useMemo(() => loadAccountProfile(props.activeId), [props.activeId]);
+  const profile = useAccountProfile(props.activeId);
   const accent = profile?.color ?? "#39ff88";
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
@@ -702,7 +706,7 @@ function ProfileMenu(props: {
         onClick={props.mobileOnlyTrigger ? props.onMobileOpen : props.onToggle}
         className="press relative flex h-9 items-center gap-2 rounded-md border border-line bg-ink-800/80 pl-1.5 pr-2.5 font-mono text-xs hover:border-neon hover:bg-ink-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-neon"
         title="Account menu"
-        aria-haspopup={props.mobileOnlyTrigger ? "dialog" : "menu"}
+        aria-haspopup="dialog"
         aria-expanded={props.mobileOnlyTrigger ? undefined : props.open}
       >
         <span
@@ -710,7 +714,7 @@ function ProfileMenu(props: {
           className="flex h-6 w-6 items-center justify-center rounded-full font-mono text-[11px] font-bold text-ink-950 ring-2 ring-ink-900"
           style={{ backgroundColor: accent, boxShadow: `0 0 10px ${accent}55` }}
         >
-          {activeAccount.username.slice(0, 1).toUpperCase()}
+          {profile?.emoji ?? activeAccount.username.slice(0, 1).toUpperCase()}
         </span>
         <span className="hidden max-w-[14ch] truncate font-semibold text-zinc-100 sm:inline">@{activeAccount.username}</span>
         <svg
@@ -729,8 +733,9 @@ function ProfileMenu(props: {
       {props.open ? (
         <div
           ref={menuRef}
-          role="menu"
-          className="slide-in-right absolute right-0 top-full z-50 mt-2 w-[22rem] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-xl border border-line glass-strong shadow-2xl"
+          role="dialog"
+          aria-label="Account menu"
+          className="pop-in absolute right-0 top-full z-50 mt-2 max-h-[calc(100dvh-var(--header-h)-env(safe-area-inset-top)-1.5rem)] w-[21rem] max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain rounded-xl border border-line glass-strong shadow-2xl scroll-thin"
           onClick={(e) => e.stopPropagation()}
         >
           <div
@@ -747,7 +752,7 @@ function ProfileMenu(props: {
                 className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full font-mono text-sm font-bold text-ink-950 ring-2 ring-ink-900"
                 style={{ backgroundColor: accent, boxShadow: `0 0 16px ${accent}66` }}
               >
-                {activeAccount.username.slice(0, 1).toUpperCase()}
+                {profile?.emoji ?? activeAccount.username.slice(0, 1).toUpperCase()}
               </span>
               <div className="min-w-0 flex-1">
                 <p className="truncate font-mono text-sm font-semibold">@{activeAccount.username}</p>
@@ -779,7 +784,6 @@ function ProfileMenu(props: {
                       <li key={a.id} className="flex items-center gap-1">
                         <button
                           type="button"
-                          role="menuitem"
                           className="press flex flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-ink-800"
                           onClick={() => props.onSwitch(a.id)}
                         >
@@ -807,41 +811,11 @@ function ProfileMenu(props: {
               </div>
             ) : null}
 
-            <div className="grid grid-cols-3 gap-1">
-              <Link
-                href="/wallet"
-                onClick={props.onClose}
-                role="menuitem"
-                className="press flex items-center justify-center gap-1.5 rounded-md border border-line bg-ink-800 px-2 py-2 text-xs text-mute hover:border-neon hover:text-neon"
-              >
-                <NavIcon name="wallet" className="h-3.5 w-3.5" />
-                Wallet
-              </Link>
-              <Link
-                href="/positions"
-                onClick={props.onClose}
-                role="menuitem"
-                className="press flex items-center justify-center gap-1.5 rounded-md border border-line bg-ink-800 px-2 py-2 text-xs text-mute hover:border-neon hover:text-neon"
-              >
-                <NavIcon name="positions" className="h-3.5 w-3.5" />
-                Positions
-              </Link>
-              <Link
-                href="/watch"
-                onClick={props.onClose}
-                role="menuitem"
-                className="press flex items-center justify-center gap-1.5 rounded-md border border-line bg-ink-800 px-2 py-2 text-xs text-mute hover:border-neon hover:text-neon"
-              >
-                <NavIcon name="watch" className="h-3.5 w-3.5" />
-                Watch
-              </Link>
-            </div>
             <div className="grid grid-cols-1 gap-1">
               <Link
                 href="/profile"
                 onClick={props.onClose}
-                role="menuitem"
-                className="press flex items-center gap-2 rounded-md border border-line bg-ink-800 px-3 py-2 text-sm text-mute hover:border-neon hover:text-neon"
+                className="press flex min-h-9 items-center gap-2 rounded-md border border-line bg-ink-800 px-3 py-2 text-sm text-mute hover:border-neon hover:text-neon"
               >
                 <NavIcon name="profile" className="h-4 w-4" />
                 Profile & customization
@@ -849,8 +823,7 @@ function ProfileMenu(props: {
               <Link
                 href="/settings"
                 onClick={props.onClose}
-                role="menuitem"
-                className="press flex items-center gap-2 rounded-md border border-line bg-ink-800 px-3 py-2 text-sm text-mute hover:border-neon hover:text-neon"
+                className="press flex min-h-9 items-center gap-2 rounded-md border border-line bg-ink-800 px-3 py-2 text-sm text-mute hover:border-neon hover:text-neon"
               >
                 <NavIcon name="settings" className="h-4 w-4" />
                 Settings
@@ -858,7 +831,6 @@ function ProfileMenu(props: {
               {install.canInstall ? (
                 <button
                   type="button"
-                  role="menuitem"
                   onClick={() => {
                     void install.install();
                     props.onClose();
@@ -874,7 +846,6 @@ function ProfileMenu(props: {
               ) : null}
               <button
                 type="button"
-                role="menuitem"
                 onClick={props.onLock}
                 className="press flex items-center gap-2 rounded-md border border-danger/40 bg-danger/5 px-3 py-2 text-sm text-danger hover:bg-danger/15"
               >
@@ -964,35 +935,35 @@ function ProfileEditor({
   activeId: string | null;
   onClose: () => void;
 }) {
-  const profile = useMemo(() => loadAccountProfile(activeId), [activeId]);
-  const [bio, setBio] = useState(profile?.bio ?? "");
+  const profile = useAccountProfile(activeId);
   const [color, setColor] = useState(profile?.color ?? "#39ff88");
   useEffect(() => {
-    setBio(profile?.bio ?? "");
     setColor(profile?.color ?? "#39ff88");
-  }, [profile?.bio, profile?.color]);
+  }, [profile?.color]);
   const [saved, setSaved] = useState(false);
   function save() {
     if (!activeId) return;
     saveAccountProfile(activeId, {
       username: profile?.username ?? "",
-      bio: bio.trim() || undefined,
+      bio: profile?.bio,
       color,
+      emoji: profile?.emoji,
       updatedAt: Date.now(),
     });
+    announceProfileChange(activeId);
     setSaved(true);
     window.setTimeout(() => setSaved(false), 1500);
     notify({
       level: "success",
       category: "system",
-      title: "Profile saved",
-      body: bio.trim() ? "Bio and color updated." : "Color updated.",
+      title: "Accent saved",
+      body: "Your avatar color is updated.",
     });
   }
   return (
     <div className="rounded-md border border-line/60 bg-ink-950/40 p-2.5">
-      <div className="mb-2 flex items-center justify-between">
-        <p className="font-mono text-[10px] uppercase text-mute">Customize</p>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <p className="font-mono text-[10px] uppercase text-mute">Accent</p>
         {saved ? (
           <span className="flex items-center gap-1 font-mono text-[10px] text-neon">
             <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
@@ -1003,7 +974,6 @@ function ProfileEditor({
         ) : null}
       </div>
       <div>
-        <p className="mb-1 font-mono text-[10px] uppercase text-mute">Accent</p>
         <div className="flex flex-wrap items-center gap-1.5">
           {["#39ff88", "#0ea5e9", "#f59e0b", "#ec4899", "#a855f7", "#ef4444"].map((c) => (
             <button
@@ -1031,33 +1001,21 @@ function ProfileEditor({
           </label>
         </div>
       </div>
-      <label className="mt-2 block">
-        <span className="mb-1 block font-mono text-[10px] uppercase text-mute">Bio</span>
-        <textarea
-          value={bio}
-          onChange={(e) => setBio(e.target.value.slice(0, 120))}
-          maxLength={120}
-          rows={2}
-          className="w-full resize-none rounded border border-line bg-ink-800 px-2 py-1.5 font-mono text-xs focus:border-neon focus:outline-none"
-          placeholder="Trading style, focus, notes…"
-        />
-        <p className="mt-0.5 text-right text-[10px] text-mute-2">{bio.length}/120</p>
-      </label>
       <div className="mt-2 flex gap-1.5">
         <button
           type="button"
           onClick={save}
-          className="press flex-1 rounded-md border border-neon/40 bg-neon/10 px-2 py-1.5 font-mono text-[11px] font-semibold text-neon hover:bg-neon/20"
+          className="press min-h-9 flex-1 rounded-md border border-neon/40 bg-neon/10 px-2 py-1.5 font-mono text-[11px] font-semibold text-neon hover:bg-neon/20"
         >
-          Save profile
+          Save accent
         </button>
-        <button
-          type="button"
+        <Link
+          href="/profile"
           onClick={onClose}
-          className="press rounded-md border border-line bg-ink-800 px-2 py-1.5 font-mono text-[11px] text-mute hover:border-danger hover:text-danger"
+          className="press flex min-h-9 items-center rounded-md border border-line bg-ink-800 px-2 py-1.5 font-mono text-[11px] text-mute hover:border-neon hover:text-neon"
         >
-          Close
-        </button>
+          Bio &amp; avatar
+        </Link>
       </div>
     </div>
   );

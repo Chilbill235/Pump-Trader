@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { useAccounts } from "./AccountsProvider";
 import { useInstallPrompt } from "./useInstallPrompt";
+import { useAccountProfile } from "@/lib/profile";
 import { NavIcon, type NavIconName } from "./icons/NavIcon";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { shortenAddress } from "@/lib/format";
@@ -32,6 +33,8 @@ export function MobileNavDrawer({
   const { accounts, activeAccount, switchTo, lock } = useAccounts();
   const install = useInstallPrompt();
   const wallet = useWallet();
+  const profile = useAccountProfile(activeAccount?.id ?? null);
+  const accent = profile?.color ?? "#39ff88";
   const closeRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
@@ -53,6 +56,18 @@ export function MobileNavDrawer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname]);
 
+  // A CSS-hidden drawer must not keep the body scroll-locked on desktop.
+  useEffect(() => {
+    if (!open) return;
+    const mq = window.matchMedia("(min-width: 640px)");
+    const sync = () => {
+      if (mq.matches) onClose();
+    };
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, [open, onClose]);
+
   if (!open) return null;
   return (
     <div
@@ -67,7 +82,7 @@ export function MobileNavDrawer({
         onClick={onClose}
         aria-label="Close menu"
       />
-      <aside className="slide-in-left absolute left-0 top-0 flex h-full w-[85%] max-w-sm flex-col border-r border-line-soft bg-ink-900 shadow-2xl">
+      <aside className="slide-in-left safe-top absolute left-0 top-0 flex h-full w-[85%] max-w-sm flex-col border-r border-line-soft bg-ink-900 shadow-2xl">
         <header className="flex items-center justify-between border-b border-line-soft bg-ink-850/80 px-4 py-3 backdrop-blur">
           <Link
             href="/"
@@ -121,11 +136,11 @@ export function MobileNavDrawer({
                   aria-hidden
                   className="flex h-10 w-10 items-center justify-center rounded-full font-mono text-base font-bold text-ink-950 ring-2 ring-ink-900"
                   style={{
-                    backgroundColor: "var(--neon)",
-                    boxShadow: "0 0 14px rgba(57,255,136,0.4)",
+                    backgroundColor: accent,
+                    boxShadow: `0 0 14px ${accent}66`,
                   }}
                 >
-                  {activeAccount.username.slice(0, 1).toUpperCase()}
+                  {profile?.emoji ?? activeAccount.username.slice(0, 1).toUpperCase()}
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-mono text-sm font-semibold">@{activeAccount.username}</p>
@@ -170,11 +185,11 @@ export function MobileNavDrawer({
                   aria-hidden
                   className="flex h-10 w-10 items-center justify-center rounded-full font-mono text-base font-bold text-ink-950 ring-2 ring-ink-900"
                   style={{
-                    backgroundColor: "var(--neon)",
-                    boxShadow: "0 0 14px rgba(57,255,136,0.4)",
+                    backgroundColor: accent,
+                    boxShadow: `0 0 14px ${accent}66`,
                   }}
                 >
-                  {activeAccount.username.slice(0, 1).toUpperCase()}
+                  {profile?.emoji ?? activeAccount.username.slice(0, 1).toUpperCase()}
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-mono text-sm font-semibold">@{activeAccount.username}</p>
@@ -273,7 +288,7 @@ export function MobileNavDrawer({
           ) : null}
         </nav>
 
-        <footer className="space-y-1 border-t border-line-soft bg-ink-850/40 p-3">
+        <footer className="space-y-1 border-t border-line-soft bg-ink-850/40 p-3 pb-[max(env(safe-area-inset-bottom),0.75rem)]">
           <Link
             href="/settings"
             onClick={onClose}

@@ -30,7 +30,7 @@
 }
 
 html {
-  scroll-padding-top: calc(var(--header-h) + 1rem);
+  scroll-padding-top: calc(var(--header-h) + env(safe-area-inset-top) + 1rem);
 }
 
 html,
@@ -53,7 +53,7 @@ body {
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
   overscroll-behavior-y: contain;
-  padding-top: env(safe-area-inset-top);
+  /* Top inset is handled by the sticky header's .safe-top so it never doubles. */
   padding-bottom: env(safe-area-inset-bottom);
   background-color: var(--ink-950);
   background-image:
@@ -537,10 +537,23 @@ body.modal-open {
   border: 1px solid var(--line);
   font-size: 11px;
   font-family: "IBM Plex Mono", ui-monospace, monospace;
-  white-space: nowrap;
+  width: max-content;
+  max-width: min(18rem, calc(100vw - 1.5rem));
+  white-space: normal;
+  text-align: center;
+  line-height: 1.35;
   pointer-events: none;
   z-index: 60;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+/* Touch devices get no hover tooltips (they stick after a tap and can cover
+   the control you just pressed). */
+@media (hover: none) {
+  [data-tip]:hover::after,
+  [data-tip]:focus-visible::after {
+    display: none;
+  }
 }
 
 /* Below variant — used for elements inside the sticky header so the

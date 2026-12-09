@@ -168,7 +168,7 @@ export function NotificationPanel({ open, onClose }: { open: boolean; onClose: (
         aria-label="Close notifications"
       />
       <aside className="slide-in-right absolute right-0 top-0 flex h-full w-full max-w-md flex-col border-l border-line bg-ink-900 shadow-2xl">
-        <header className="flex items-center justify-between border-b border-line bg-ink-850 px-4 py-3">
+        <header className="safe-top flex items-center justify-between border-b border-line bg-ink-850 px-4 py-3">
           <div>
             <p className="font-mono text-[10px] uppercase tracking-widest text-mute">Activity</p>
             <p className="font-mono text-sm">

@@ -220,10 +220,11 @@ export function SettingsView() {
               key={s.id}
               type="button"
               onClick={() => jumpTo(s.id)}
+              disabled={!visibleSections.some((v) => v.id === s.id)}
               className={`press rounded-full border px-2.5 py-1 font-mono text-[10px] uppercase tracking-wide transition-colors ${
                 visibleSections.some((v) => v.id === s.id)
                   ? "border-line bg-ink-850 text-mute hover:border-neon hover:text-neon"
-                  : "border-line/40 bg-ink-900/60 text-mute/40"
+                  : "cursor-not-allowed border-line/40 bg-ink-900/60 text-mute/40"
               }`}
             >
               {s.title}
@@ -334,7 +335,7 @@ export function SettingsView() {
               </span>{" "}
               balance. No guesswork.
             </p>
-            <div className="mt-2 grid grid-cols-3 gap-1.5">
+            <div className="mt-2 grid gap-1.5 min-[420px]:grid-cols-3">
               {(["safe", "balanced", "degen"] as TuneProfile[]).map((p) => {
                 const meta = profileLabel(p);
                 const active = tuneProfile === p;
@@ -645,10 +646,10 @@ export function SettingsView() {
             >
               Export backup
             </button>
-            <label className="press flex cursor-pointer items-center gap-1.5 rounded-md border border-line bg-ink-850 px-2.5 py-2 font-mono text-[11px] text-mute hover:border-neon hover:text-neon">
-            <input type="file" accept="application/json" onChange={importData} className="sr-only" aria-label="Import backup JSON file" />
-            Import backup
-          </label>
+            <label className="press flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md border border-line bg-ink-850 px-2.5 py-2 font-mono text-[11px] text-mute hover:border-neon hover:text-neon">
+              <input type="file" accept="application/json" onChange={importData} className="sr-only" aria-label="Import backup JSON file" />
+              Import backup
+            </label>
             <button
               type="button"
               onClick={() => {
@@ -688,10 +689,13 @@ export function SettingsView() {
 function Section({ title, desc, children }: { title: string; desc?: string; children: React.ReactNode }) {
   const id = `settings-${title.toLowerCase().split(" ")[0]}`;
   return (
-    <section id={id} className="scroll-mt-4 relative overflow-hidden rounded-xl border border-line glass">
-      <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line-soft bg-ink-850/80 px-3 py-2 backdrop-blur">
-        <h2 className="font-mono text-sm font-semibold tracking-wide text-white">{title}</h2>
-        {desc ? <p className="text-[11px] text-mute">{desc}</p> : null}
+    <section
+      id={id}
+      className="relative scroll-mt-[calc(var(--header-h)+env(safe-area-inset-top)+0.75rem)] overflow-hidden rounded-xl border border-line glass"
+    >
+      <header className="flex flex-col gap-1 border-b border-line-soft bg-ink-850/80 px-3 py-2 backdrop-blur sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
+        <h2 className="shrink-0 font-mono text-sm font-semibold tracking-wide text-white">{title}</h2>
+        {desc ? <p className="text-[11px] leading-snug text-mute">{desc}</p> : null}
       </header>
       <div className="space-y-3 p-3">{children}</div>
     </section>

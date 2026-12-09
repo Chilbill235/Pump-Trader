@@ -3,7 +3,11 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useActiveAccountId, useAccounts } from "@/components/AccountsProvider";
-import { loadAccountProfile, saveAccountProfile } from "@/lib/profile";
+import {
+  announceProfileChange,
+  loadAccountProfile,
+  saveAccountProfile,
+} from "@/lib/profile";
 import { notify } from "@/components/NotificationProvider";
 import { useSettings } from "@/components/SettingsProvider";
 
@@ -34,28 +38,35 @@ export default function ProfilePage() {
 
   function save() {
     if (!accountId) return;
+    const existing = loadAccountProfile(accountId);
     saveAccountProfile(accountId, {
-      username: "",
+      username: existing?.username ?? "",
       bio: bio.trim() || undefined,
       color,
       emoji: emoji ?? undefined,
       updatedAt: Date.now(),
     });
+    announceProfileChange(accountId);
     setSaved(true);
     setTimeout(() => setSaved(false), 1600);
     notify({ level: "success", category: "system", title: "Profile saved", body: "Your customization is live." });
   }
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-4 px-3 pb-24 pt-4 sm:px-4">
-        <header className="flex items-center justify-between">
-          <div>
-            <h1 className="font-mono text-lg font-semibold text-white">Profile</h1>
-            <p className="text-xs text-mute">Make Pump Trader yours.</p>
+    <div className="mx-auto w-full max-w-2xl space-y-4 pb-4">
+        <header className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="kicker text-neon">Personalization</p>
+            <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-[1.75rem]">
+              <span className="text-gradient">Profile</span>
+            </h1>
+            <p className="text-xs text-mute sm:text-sm">
+              Avatar, accent and bio — stored in this browser only.
+            </p>
           </div>
           <Link
             href="/settings"
-            className="press rounded-md border border-line bg-ink-850 px-3 py-1.5 font-mono text-[11px] text-mute hover:border-neon hover:text-neon"
+            className="press flex min-h-9 shrink-0 items-center rounded-md border border-line bg-ink-850 px-3 py-1.5 font-mono text-[11px] text-mute hover:border-neon hover:text-neon"
           >
             Settings →
           </Link>
@@ -88,11 +99,11 @@ export default function ProfilePage() {
 
             <section className="rounded-xl border border-line glass p-4">
               <p className="mb-2 font-mono text-[10px] uppercase tracking-widest text-mute">Avatar</p>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="grid grid-cols-6 gap-1.5 min-[400px]:grid-cols-8 sm:grid-cols-10">
                 <button
                   type="button"
                   onClick={() => setEmoji(null)}
-                  className={`press flex h-10 w-10 items-center justify-center rounded-full border-2 font-mono text-sm font-bold ${
+                  className={`press flex aspect-square w-full items-center justify-center rounded-lg border-2 font-mono text-sm font-bold ${
                     emoji === null ? "border-white" : "border-transparent"
                   }`}
                   style={{ backgroundColor: color, color: "#05060a" }}
@@ -106,7 +117,7 @@ export default function ProfilePage() {
                     key={e}
                     type="button"
                     onClick={() => setEmoji(e)}
-                    className={`press flex h-10 w-10 items-center justify-center rounded-full border-2 text-xl transition-transform hover:scale-110 ${
+                    className={`press flex aspect-square w-full items-center justify-center rounded-lg border-2 text-lg transition-transform hover:scale-105 ${
                       emoji === e ? "border-white bg-ink-800" : "border-line bg-ink-850"
                     }`}
                     aria-label={`Avatar ${e}`}
@@ -126,7 +137,7 @@ export default function ProfilePage() {
                     key={c}
                     type="button"
                     onClick={() => setColor(c)}
-                    className="press h-9 w-9 rounded-full border-2 transition-transform hover:scale-110"
+                    className="press h-10 w-10 rounded-full border-2 transition-transform hover:scale-110"
                     style={{
                       backgroundColor: c,
                       borderColor: color === c ? "white" : "transparent",
@@ -136,7 +147,7 @@ export default function ProfilePage() {
                     aria-pressed={color === c}
                   />
                 ))}
-                <label className="press cursor-pointer rounded-md border border-line bg-ink-850 px-3 py-2 font-mono text-[11px] text-mute hover:border-neon hover:text-neon">
+                <label className="press flex min-h-10 cursor-pointer items-center rounded-md border border-line bg-ink-850 px-3 py-2 font-mono text-[11px] text-mute hover:border-neon hover:text-neon">
                   custom
                   <input type="color" value={color} onChange={(e) => setColor(e.target.value)} className="sr-only" />
                 </label>
@@ -158,7 +169,7 @@ export default function ProfilePage() {
               </label>
             </section>
 
-            <section className="rounded-xl border border-line glass p-4">
+            <section className="rounded-xl border border-line glass p-3 sm:p-4">
               <p className="mb-2 font-mono text-[10px] uppercase tracking-widest text-mute">Quick preferences</p>
               <label className="flex items-center justify-between gap-4 rounded-md border border-line bg-ink-850 p-3">
                 <span>

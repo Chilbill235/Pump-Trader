@@ -1,9 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useAccounts } from "./AccountsProvider";
-import { loadAccountProfile, saveAccountProfile } from "@/lib/profile";
+import {
+  announceProfileChange,
+  loadAccountProfile,
+  saveAccountProfile,
+  useAccountProfile,
+} from "@/lib/profile";
 import { shortenAddress } from "@/lib/format";
 import { useInstallPrompt } from "./useInstallPrompt";
 import { ConnectWalletButton } from "./ConnectWalletButton";
@@ -21,11 +27,9 @@ export function MobileProfileSheet({
   const { activeAccount, lock, switchTo, accounts, remove } = useAccounts();
   const wallet = useWallet();
   const install = useInstallPrompt();
-  const profile = useMemo(
-    () => (activeAccount ? loadAccountProfile(activeAccount.id) : null),
-    [activeAccount],
-  );
+  const profile = useAccountProfile(activeAccount?.id ?? null);
   const accent = profile?.color ?? "#39ff88";
+  const pathname = usePathname();
   const closeRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
@@ -40,6 +44,24 @@ export function MobileProfileSheet({
       document.removeEventListener("keydown", onKey);
       document.body.classList.remove("modal-open");
     };
+  }, [open, onClose]);
+
+  // Close on navigation and when the layout switches to desktop while open
+  // (a sheet that is hidden by CSS would otherwise leave the body scroll-locked).
+  useEffect(() => {
+    if (open) onClose();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!open) return;
+    const mq = window.matchMedia("(min-width: 640px)");
+    const sync = () => {
+      if (mq.matches) onClose();
+    };
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
   }, [open, onClose]);
 
   if (!open || !activeAccount) return null;
@@ -57,6 +79,7 @@ export function MobileProfileSheet({
         aria-label="Close account menu"
       />
       <div className="slide-up absolute inset-x-0 bottom-0 flex max-h-[92dvh] flex-col overflow-hidden rounded-t-2xl border-t border-line-soft bg-ink-900 shadow-2xl">
+        <div aria-hidden className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-ink-600" />
         <div className="flex shrink-0 items-center justify-between border-b border-line-soft bg-ink-850/80 px-4 py-3 backdrop-blur">
           <p className="font-mono text-[10px] uppercase tracking-widest text-mute">
             Account
@@ -73,14 +96,14 @@ export function MobileProfileSheet({
             </svg>
           </button>
         </div>
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 scroll-thin">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 pb-[max(env(safe-area-inset-bottom),1rem)] scroll-thin">
           <div className="flex items-center gap-3">
             <span
               aria-hidden
               className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full font-mono text-lg font-bold text-ink-950 ring-2 ring-ink-900"
               style={{ backgroundColor: accent, boxShadow: `0 0 18px ${accent}66` }}
             >
-              {activeAccount.username.slice(0, 1).toUpperCase()}
+              {profile?.emoji ?? activeAccount.username.slice(0, 1).toUpperCase()}
             </span>
             <div className="min-w-0 flex-1">
               <p className="truncate font-mono text-base font-semibold">@{activeAccount.username}</p>
@@ -216,13 +239,24 @@ export function MobileProfileSheet({
 
           <div className="grid grid-cols-2 gap-1.5">
             <Link
+              href="/profile"
+              onClick={onClose}
+              className="press flex min-h-11 items-center justify-center gap-2 rounded-lg border border-line bg-ink-850 px-3 py-3 text-sm text-mute hover:border-neon hover:text-neon"
+            >
+              <NavIcon name="profile" className="h-4 w-4" />
+              Profile
+            </Link>
+            <Link
               href="/settings"
               onClick={onClose}
-              className="press flex items-center justify-center gap-2 rounded-lg border border-line bg-ink-850 px-3 py-3 text-sm text-mute hover:border-neon hover:text-neon"
+              className="press flex min-h-11 items-center justify-center gap-2 rounded-lg border border-line bg-ink-850 px-3 py-3 text-sm text-mute hover:border-neon hover:text-neon"
             >
               <NavIcon name="settings" className="h-4 w-4" />
               Settings
             </Link>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5">
             {install.canInstall ? (
               <button
                 type="button"
@@ -230,7 +264,7 @@ export function MobileProfileSheet({
                   void install.install();
                   onClose();
                 }}
-                className="press flex items-center justify-center gap-2 rounded-lg border border-neon/30 bg-neon/10 px-3 py-3 text-sm text-neon hover:bg-neon/20"
+                className="press flex min-h-11 items-center justify-center gap-2 rounded-lg border border-neon/30 bg-neon/10 px-3 py-3 text-sm text-neon hover:bg-neon/20"
               >
                 <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
                   <rect x="3" y="1.5" width="8" height="11" rx="1.5" />
@@ -238,32 +272,16 @@ export function MobileProfileSheet({
                 </svg>
                 Install
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  lock();
-                  onClose();
-                }}
-                className="press flex items-center justify-center gap-2 rounded-lg border border-danger/30 bg-danger/5 px-3 py-3 text-sm text-danger hover:bg-danger/10"
-              >
-                <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
-                  <rect x="2.5" y="6.5" width="9" height="6" rx="1" />
-                  <path d="M4.5 6.5V4a2.5 2.5 0 015 0v2.5" />
-                </svg>
-                Lock
-              </button>
-            )}
-          </div>
-
-          {install.canInstall ? (
+            ) : null}
             <button
               type="button"
               onClick={() => {
                 lock();
                 onClose();
               }}
-              className="press flex w-full items-center justify-center gap-2 rounded-lg border border-danger/30 bg-danger/5 px-3 py-3 text-sm text-danger hover:bg-danger/10"
+              className={`press flex min-h-11 items-center justify-center gap-2 rounded-lg border border-danger/30 bg-danger/5 px-3 py-3 text-sm text-danger hover:bg-danger/10 ${
+                install.canInstall ? "" : "col-span-2"
+              }`}
             >
               <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
                 <rect x="2.5" y="6.5" width="9" height="6" rx="1" />
@@ -271,7 +289,7 @@ export function MobileProfileSheet({
               </svg>
               Lock account
             </button>
-          ) : null}
+          </div>
 
           <MobileProfileEditor
             activeId={activeAccount.id}
@@ -301,12 +319,15 @@ function MobileProfileEditor({
     setColor(initialColor);
   }, [initialBio, initialColor]);
   function save() {
+    const existing = loadAccountProfile(activeId);
     saveAccountProfile(activeId, {
-      username: "",
+      username: existing?.username ?? "",
       bio: bio.trim() || undefined,
       color,
+      emoji: existing?.emoji,
       updatedAt: Date.now(),
     });
+    announceProfileChange(activeId);
     setSaved(true);
     setTimeout(() => setSaved(false), 1500);
     notify({
@@ -318,22 +339,24 @@ function MobileProfileEditor({
   }
   return (
     <div className="rounded-xl border border-line-soft bg-ink-850/60 p-3">
-      <div className="mb-2 flex items-center justify-between">
+      <div className="mb-2 flex items-center justify-between gap-2">
         <p className="font-mono text-[10px] uppercase tracking-widest text-mute">Customize</p>
-        <Link
-          href="/profile"
-          className="press rounded border border-line bg-ink-800 px-1.5 py-0.5 font-mono text-[10px] text-mute hover:border-neon hover:text-neon"
-        >
-          full page →
-        </Link>
-        {saved ? (
-          <span className="flex items-center gap-1 font-mono text-[10px] text-neon">
-            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-              <path d="M2 5l2 2 4-4" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            saved
-          </span>
-        ) : null}
+        <div className="flex shrink-0 items-center gap-2">
+          {saved ? (
+            <span className="flex items-center gap-1 font-mono text-[10px] text-neon">
+              <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
+                <path d="M2 5l2 2 4-4" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              saved
+            </span>
+          ) : null}
+          <Link
+            href="/profile"
+            className="press rounded border border-line bg-ink-800 px-1.5 py-0.5 font-mono text-[10px] text-mute hover:border-neon hover:text-neon"
+          >
+            full page →
+          </Link>
+        </div>
       </div>
       <p className="mb-1.5 font-mono text-[10px] uppercase tracking-widest text-mute">Accent</p>
       <div className="flex flex-wrap items-center gap-2">
@@ -342,7 +365,7 @@ function MobileProfileEditor({
             key={c}
             type="button"
             onClick={() => setColor(c)}
-            className="press h-8 w-8 rounded-full border-2 transition-transform hover:scale-110"
+            className="press h-9 w-9 rounded-full border-2 transition-transform hover:scale-110"
             style={{
               backgroundColor: c,
               borderColor: color === c ? "white" : "transparent",
@@ -379,7 +402,7 @@ function MobileProfileEditor({
       <button
         type="button"
         onClick={save}
-        className="press mt-2 w-full rounded-md border border-neon/40 bg-neon/10 px-3 py-2 font-mono text-sm font-semibold text-neon hover:bg-neon/20"
+        className="press mt-2 min-h-11 w-full rounded-md border border-neon/40 bg-neon/10 px-3 py-2 font-mono text-sm font-semibold text-neon hover:bg-neon/20"
       >
         Save profile
       </button>
