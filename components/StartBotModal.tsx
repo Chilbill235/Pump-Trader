@@ -322,7 +322,7 @@ export function StartBotModal({ open, onClose }: Props) {
 
   return (
     <div
-      className="fixed inset-0 z-[90] flex items-stretch justify-center overflow-hidden bg-ink-950/85 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-[90] flex items-stretch justify-center overflow-hidden bg-ink-950/85 backdrop-blur-sm sm:items-center sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-labelledby="start-bot-title"
@@ -330,7 +330,7 @@ export function StartBotModal({ open, onClose }: Props) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="relative flex w-full max-w-lg flex-col overflow-hidden rounded-t-xl border border-line glass-strong shadow-2xl sm:rounded-xl">
+      <div className="relative flex h-[100dvh] w-full max-w-xl flex-col overflow-hidden border-line-soft bg-ink-900 shadow-2xl sm:h-auto sm:max-h-[min(92dvh,56rem)] sm:rounded-2xl sm:border sm:border-line">
         <div
           aria-hidden
           className="pointer-events-none absolute -top-24 -right-24 h-44 w-44 rounded-full bg-neon/15 blur-3xl"
@@ -339,115 +339,123 @@ export function StartBotModal({ open, onClose }: Props) {
           aria-hidden
           className="pointer-events-none absolute -bottom-20 -left-20 h-36 w-36 rounded-full bg-info/10 blur-3xl"
         />
-        <div className="relative flex shrink-0 items-start justify-between gap-3 border-b border-line-soft bg-ink-850/80 px-4 py-3 backdrop-blur">
-          <div>
-            <h2 id="start-bot-title" className="font-mono text-sm font-semibold tracking-widest text-neon">
-              START AUTO-TRADE BOT
-            </h2>
-            <p className="mt-0.5 text-[11px] text-mute">
-              Configure your run, then confirm. The bot watches new launches and auto-buys scoring
-              candidates. It will not exceed any of the limits below.
+        <header className="safe-top relative flex shrink-0 items-start justify-between gap-3 border-b border-line-soft bg-ink-850/90 px-3 py-3 backdrop-blur sm:px-4">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span aria-hidden className="relative flex h-2 w-2">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-neon opacity-70" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-neon" />
+              </span>
+              <h2 id="start-bot-title" className="font-mono text-sm font-semibold tracking-[0.16em] text-neon">
+                START BOT
+              </h2>
+              <span className="chip ml-auto shrink-0">{currency}</span>
+              <span
+                className={`chip shrink-0 ${simulate ? "border-neon/40 text-neon" : "border-danger/40 text-danger"}`}
+              >
+                {simulate ? "PAPER" : "LIVE"}
+              </span>
+            </div>
+            <p className="mt-1 text-[11px] leading-snug text-mute">
+              Watches new launches, auto-buys scoring candidates. Never exceeds the caps below.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="press shrink-0 rounded-md border border-line bg-ink-800 p-1 text-mute hover:border-danger hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger"
+            className="press flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line bg-ink-800 text-mute hover:border-danger hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger"
             aria-label="Close"
           >
             <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden>
               <path d="M2 2L12 12M12 2L2 12" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
             </svg>
           </button>
-        </div>
+        </header>
 
         <div
           ref={panelRef}
           tabIndex={-1}
-          className="relative min-h-0 flex-1 space-y-4 overflow-y-auto p-4 scroll-thin"
+          className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-thin"
         >
-          <section className="relative overflow-hidden rounded-xl border border-line bg-ink-900 p-3">
-            <header className="flex items-center justify-between">
-              <h3 className="font-mono text-[10px] uppercase tracking-widest text-mute">
-                Wallet balance
-              </h3>
-              {solUsd != null ? (
-                <span className="font-mono text-[11px] text-mute">SOL ≈ <span className="text-info">${solUsd.toFixed(2)}</span></span>
-              ) : (
-                <span className="font-mono text-[11px] text-mute">SOL price …</span>
-              )}
-            </header>
-            <p className="mt-1 break-all font-mono text-base text-white">
-              {walletMissing ? (
-                <span className="text-warn">Wallet not connected — connect to start.</span>
-              ) : balanceLamports == null ? (
-                "—"
-              ) : (
-                <>
-                  <span className="text-neon">{formatCurrency(convertFromSol(balanceLamports / LAMPORTS_PER_SOL))}</span>
-                  {gateError ? (
-                    <span className="ml-2 text-warn">· {gateError}</span>
-                  ) : null}
-                </>
-              )}
-            </p>
+          <div className="space-y-3 p-3 sm:p-4">
+            <div className="grid grid-cols-3 gap-2">
+              <SummaryTile
+                label="Balance"
+                value={
+                  walletMissing
+                    ? "No wallet"
+                    : balanceLamports == null
+                      ? "…"
+                      : formatCurrency(convertFromSol(balanceLamports / LAMPORTS_PER_SOL))
+                }
+                sub={solUsd != null ? `SOL $${solUsd.toFixed(2)}` : "SOL price …"}
+                tone={walletMissing || gateError ? "warn" : "neon"}
+              />
+              <SummaryTile label="Per coin" value={String(perCoinCap)} sub={currency} />
+              <SummaryTile label="Open / trades" value={`${maxOpenPos}`} sub={`max ${maxTrades}`} />
+            </div>
             {gateError ? (
-              <p className="mt-2 rounded-md border border-danger/40 bg-danger/5 p-2 text-[11px] text-danger">
+              <p className="rounded-lg border border-danger/40 bg-danger/5 p-2.5 text-[11px] leading-snug text-danger">
                 {gateError}
               </p>
-            ) : balanceLamports != null && solUsd != null && !walletMissing ? (
-              <p className="mt-2 rounded-md border border-neon/40 bg-neon/5 p-2 text-[11px] text-neon">
-                Balance OK. Bot can start.
+            ) : balanceLamports != null && !walletMissing ? (
+              <p className="flex items-center gap-1.5 rounded-lg border border-neon/30 bg-neon/5 p-2 text-[11px] text-neon">
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
+                  <path d="M2.5 6.5L5 9L9.5 3.5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                Balance OK — the bot can start.
               </p>
             ) : null}
-          </section>
 
-          <Section title="Currency">
-            <label className="block space-y-1">
-              <span className="font-mono text-[10px] uppercase tracking-widest text-mute">Spend currency</span>
-              <select
-                value={currency}
-                onChange={(e) => setCurrency(e.target.value as "SOL" | "USD" | "USDC")}
-                className="w-full rounded-md border border-line bg-ink-850 px-3 py-2 font-mono text-sm focus:border-neon focus:outline-none"
-              >
-                <option value="SOL">SOL</option>
-                <option value="USD">USD ($)</option>
-                <option value="USDC">USDC</option>
-              </select>
-              <p className="text-[11px] text-mute">The bot converts limits to SOL internally. Prices are approximate.</p>
-            </label>
-          </Section>
-
-          <Section title="Run length">
-            <div className="flex flex-wrap gap-2">
-              {HOURS.map((h) => (
-                <button
-                  type="button"
-                  key={h}
-                  onClick={() => setDurationH(h)}
-                  className={`press rounded-md px-3 py-1.5 font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon ${
-                    durationH === h
-                      ? "border border-neon/50 bg-neon/10 text-neon"
-                      : "border border-line bg-ink-850 text-mute hover:border-neon/60"
-                  }`}
+          <Section title="Strategy">
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="block min-w-0 flex-1 space-y-1">
+                <span className="font-mono text-[10px] uppercase tracking-widest text-mute">
+                  Spend currency
+                </span>
+                <select
+                  value={currency}
+                  onChange={(e) => setCurrency(e.target.value as "SOL" | "USD" | "USDC")}
+                  className="min-h-10 w-full rounded-md border border-line bg-ink-850 px-3 py-2 font-mono text-sm focus:border-neon focus:outline-none"
                 >
-                  {h}h
-                </button>
-              ))}
+                  <option value="SOL">SOL</option>
+                  <option value="USD">USD ($)</option>
+                  <option value="USDC">USDC</option>
+                </select>
+              </label>
+              <div className="space-y-1">
+                <span className="block font-mono text-[10px] uppercase tracking-widest text-mute">
+                  Run length
+                </span>
+                <div className="flex gap-1.5">
+                  {HOURS.map((h) => (
+                    <button
+                      type="button"
+                      key={h}
+                      onClick={() => setDurationH(h)}
+                      aria-pressed={durationH === h}
+                      className={`press min-h-10 min-w-11 rounded-md border px-2 font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon ${
+                        durationH === h
+                          ? "border-neon/50 bg-neon/10 text-neon"
+                          : "border-line bg-ink-850 text-mute hover:border-neon/60"
+                      }`}
+                    >
+                      {h}h
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
-            <p className="mt-1 text-[11px] text-mute">
-              Bot runs continuously until you STOP. This is just a suggested duration — no auto-stop.
+            <p className="mt-1.5 text-[11px] leading-snug text-mute">
+              Limits convert to SOL internally. The bot runs until you STOP — run length is only a
+              suggested target.
             </p>
           </Section>
 
           <Section title="Risk caps">
-            <p className="mb-2 text-[11px] text-mute">
-              Type any value. Each field has a sensible minimum; there is no maximum cap so
-              you can size trades the way you want.
-            </p>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-2 gap-2.5">
               <Field
-                label="Max trades this run"
+                label="Max trades"
                 value={maxTrades}
                 step={1}
                 min={1}
@@ -461,14 +469,14 @@ export function StartBotModal({ open, onClose }: Props) {
                 onChange={(v) => setPerCoinCap(Math.max(0.0001, v))}
               />
               <Field
-                label="Max open positions"
+                label="Max open"
                 value={maxOpenPos}
                 step={1}
                 min={1}
                 onChange={(v) => setMaxOpenPos(Math.max(1, Math.round(v)))}
               />
               <Field
-                label={`Daily loss limit (${currency === "SOL" ? "SOL" : currency === "USD" ? "USD" : "USDC"})`}
+                label={`Daily loss (${currency === "SOL" ? "SOL" : currency === "USD" ? "USD" : "USDC"})`}
                 value={dailyLoss}
                 step={currency === "SOL" ? 0.0001 : 0.01}
                 min={0}
@@ -497,75 +505,62 @@ export function StartBotModal({ open, onClose }: Props) {
               />
             </div>
             {capClamped ? (
-              <p className="mt-2 rounded-md border border-warn/40 bg-warn/5 p-2 text-[11px] text-warn">
-                Per-coin cap was lowered to {capSol.toFixed(4)} SOL — that is your whole spendable
-                balance after rent + fees. Fund the wallet, or run one coin at a time.
+              <p className="mt-2 rounded-lg border border-warn/40 bg-warn/5 p-2 text-[11px] leading-snug text-warn">
+                Cap lowered to {capSol.toFixed(4)} SOL — your whole spendable balance after rent +
+                fees. Fund the wallet, or run one coin at a time.
               </p>
             ) : null}
-            <div className="mt-3 space-y-1 rounded-md border border-neon/30 bg-neon/5 p-2">
+            <div className="mt-2 rounded-lg border border-neon/25 bg-neon/[0.04] p-2">
               <div className="flex items-center justify-between gap-2">
-                <p className="font-mono text-[10px] uppercase tracking-widest text-neon">
-                  Fee-aware sizing
-                </p>
+                <p className="font-mono text-[10px] uppercase tracking-widest text-neon">Auto-size</p>
                 <button
                   type="button"
                   disabled={!plan?.ok}
                   onClick={() => {
                     if (plan) applyPlan(plan);
                   }}
-                  className="press rounded border border-neon/40 px-2 py-1 font-mono text-[10px] text-neon hover:bg-neon/10 disabled:opacity-40"
+                  className="press min-h-8 rounded-full border border-neon/40 px-2.5 font-mono text-[10px] uppercase tracking-wide text-neon hover:bg-neon/10 disabled:opacity-40"
                 >
-                  use for my balance
+                  apply
                 </button>
               </div>
               {plan ? (
                 plan.ok ? (
-                  <p className="break-words text-[11px] text-mute">
-                    {plan.perPositionSol.toFixed(4)} SOL/coin · up to {plan.maxOpenPositions}{" "}
-                    open · fees ≈{" "}
+                  <p className="mt-1 text-[11px] leading-snug text-mute">
+                    {plan.perPositionSol.toFixed(4)} SOL/coin · {plan.maxOpenPositions} open · fees ≈{" "}
                     <span className={plan.roundTripCostPct > 15 ? "text-warn" : "text-white"}>
                       {plan.roundTripCostPct.toFixed(1)}%
                     </span>{" "}
-                    per round trip (break-even +{plan.breakEvenPct.toFixed(1)}%) · TP{" "}
-                    {plan.recommendedTpPct}% / SL {plan.recommendedSlPct}%
+                    · TP {plan.recommendedTpPct}% / SL {plan.recommendedSlPct}%
                   </p>
                 ) : (
                   plan.warnings.map((w) => (
-                    <p key={w} className="text-[11px] text-danger">
+                    <p key={w} className="mt-1 text-[11px] text-danger">
                       {w}
                     </p>
                   ))
                 )
               ) : (
-                <p className="text-[11px] text-mute">Reading balance…</p>
+                <p className="mt-1 text-[11px] text-mute">Reading balance…</p>
               )}
             </div>
           </Section>
 
           <Section title="Mode">
-            <label className={`flex items-start gap-3 rounded-md border p-3 transition-colors ${
-              simulate
-                ? "border-neon/30 bg-neon/5"
-                : "border-danger/30 bg-danger/5"
+            <label className={`flex items-center gap-3 rounded-lg border p-2.5 transition-colors ${
+              simulate ? "border-neon/30 bg-neon/5" : "border-danger/30 bg-danger/5"
             }`}>
               <input
                 type="checkbox"
                 checked={simulate}
                 onChange={(e) => setSimulate(e.target.checked)}
-                className="mt-1 h-4 w-4 accent-neon"
+                className="h-4 w-4 shrink-0 accent-neon"
               />
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-2 text-sm text-white">
-                  {simulate ? "Simulate / paper mode" : "Live mainnet mode"}
-                </span>
-                <span className="mt-0.5 block text-xs text-mute">
-                  {simulate
-                    ? "ON. No transactions broadcast. Use this for tuning the bot."
-                    : "OFF. The bot will spend real SOL using your connected wallet."}
-                </span>
+              <span className="min-w-0 flex-1 text-xs leading-snug text-white">
+                {simulate ? "Simulate (paper) — no transactions" : "Live mainnet — real SOL is spent"}
               </span>
               <span
-                className={`shrink-0 rounded-md border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-widest ${
+                className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-widest ${
                   simulate
                     ? "border-neon/30 bg-neon/5 text-neon"
                     : "border-danger/30 bg-danger/5 text-danger"
@@ -575,74 +570,75 @@ export function StartBotModal({ open, onClose }: Props) {
               </span>
             </label>
             {live ? (
-              <p className="mt-2 rounded-md border border-danger/40 bg-danger/10 p-2 text-[11px] text-danger">
+              <p className="mt-2 text-[11px] leading-snug text-danger">
                 <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-danger align-middle live-pulse" />
-                LIVE mode. Real SOL will be spent. The wallet still has to sign every transaction —
-                keep Phantom open.
+                Live mode spends real SOL. Your wallet signs every trade — keep Phantom open.
               </p>
             ) : (
-              <p className="mt-2 rounded-md border border-warn/40 bg-warn/10 p-2 text-[11px] text-warn">
+              <p className="mt-2 text-[11px] leading-snug text-warn">
                 <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-warn align-middle live-pulse" />
-                SIMULATE mode. No transaction is broadcast. Use this for tuning.
+                Paper mode: quotes only, nothing is broadcast.
               </p>
             )}
           </Section>
 
-          <label className="flex items-start gap-3 rounded-md border border-line bg-ink-900 p-3">
+          <label className="flex items-start gap-2.5 rounded-lg border border-line bg-ink-900/70 p-2.5">
             <input
               type="checkbox"
               checked={confirmAck}
               onChange={(e) => setConfirmAck(e.target.checked)}
-              className="mt-1 h-4 w-4 accent-danger"
+              className="mt-0.5 h-4 w-4 shrink-0 accent-danger"
             />
-            <span className="text-xs text-mute">
-              I understand: most pump.fun coins go to zero. The default checker stance is NO. This
-              bot will still skip coins that fail filters, but it WILL buy any candidate that passes
-              the score bar (&ge; {settings.minScore.toFixed(2)}). I am responsible for any loss.
+            <span className="text-[11px] leading-snug text-mute">
+              I understand most pump.fun coins go to zero. This bot buys any candidate scoring &ge;{" "}
+              {settings.minScore.toFixed(2)}. I am responsible for any loss.
             </span>
           </label>
+          </div>
         </div>
 
-        <div className="safe-bottom sticky bottom-0 flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line-soft bg-ink-850/90 px-4 py-3 backdrop-blur">
-          <p className="mr-auto max-w-[60%] font-mono text-[11px] text-mute">
+        <footer className="safe-bottom relative shrink-0 border-t border-line-soft bg-ink-850/95 px-3 py-2.5 backdrop-blur sm:px-4">
+          <p className="mb-2 truncate font-mono text-[10px] uppercase tracking-wide text-mute-2">
             {!wallet.connected
-              ? "Connect wallet to start."
+              ? "Connect wallet to start"
               : gateError
-                ? "Resolve the warning to start."
+                ? "Resolve the warning to start"
                 : !confirmAck
-                  ? "Tick the acknowledgement to enable start."
+                  ? "Tick the acknowledgement to enable start"
                   : simulate
-                    ? "Paper trade. No SOL at risk."
-                    : "LIVE mainnet. Wallet will sign."}
+                    ? "Paper trade · no SOL at risk"
+                    : "Live mainnet · wallet will sign"}
           </p>
-          <button
-            type="button"
-            onClick={onClose}
-            className="press rounded-md border border-line bg-ink-800 px-3 py-1.5 font-mono text-xs text-mute hover:border-danger hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={() => void start()}
-            disabled={busy || !canStart}
-            className={`press relative overflow-hidden rounded-md border px-4 py-1.5 font-mono text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 disabled:opacity-40 ${
-              live
-                ? "border-danger/50 bg-gradient-to-r from-danger to-rose-400 text-white focus-visible:ring-danger"
-                : "border-neon/50 bg-gradient-to-r from-neon to-emerald-400 text-ink-950 focus-visible:ring-neon"
-            }`}
-          >
-            {busy
-              ? "Starting…"
-              : !wallet.connected
-                ? "CONNECT WALLET"
-                : gateError
-                  ? "CAN'T START"
-                  : live
-                    ? "START LIVE BOT"
-                    : "START PAPER BOT"}
-          </button>
-        </div>
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end">
+            <button
+              type="button"
+              onClick={onClose}
+              className="press min-h-11 rounded-lg border border-line bg-ink-800 px-3 font-mono text-xs text-mute hover:border-danger hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger sm:px-5"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => void start()}
+              disabled={busy || !canStart}
+              className={`press relative min-h-11 overflow-hidden rounded-lg border px-3 font-mono text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 disabled:opacity-40 sm:px-6 ${
+                live
+                  ? "border-danger/50 bg-gradient-to-r from-danger to-rose-400 text-white focus-visible:ring-danger"
+                  : "border-neon/50 bg-gradient-to-r from-neon to-emerald-400 text-ink-950 focus-visible:ring-neon"
+              }`}
+            >
+              {busy
+                ? "Starting…"
+                : !wallet.connected
+                  ? "CONNECT WALLET"
+                  : gateError
+                    ? "CAN'T START"
+                    : live
+                      ? "START LIVE BOT"
+                      : "START PAPER BOT"}
+            </button>
+          </div>
+        </footer>
       </div>
     </div>
   );
@@ -650,9 +646,31 @@ export function StartBotModal({ open, onClose }: Props) {
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div>
+    <section className="min-w-0 rounded-xl border border-line/70 bg-ink-900/60 p-3">
       <h3 className="mb-2 font-mono text-[10px] uppercase tracking-widest text-mute">{title}</h3>
       {children}
+    </section>
+  );
+}
+
+function SummaryTile({
+  label,
+  value,
+  sub,
+  tone = "mute",
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  tone?: "mute" | "neon" | "warn";
+}) {
+  const color =
+    tone === "neon" ? "text-neon" : tone === "warn" ? "text-warn" : "text-white";
+  return (
+    <div className="min-w-0 rounded-lg border border-line/70 bg-ink-950/50 px-2 py-1.5">
+      <p className="truncate font-mono text-[9px] uppercase tracking-widest text-mute-2">{label}</p>
+      <p className={`truncate font-mono text-sm ${color}`}>{value}</p>
+      {sub ? <p className="truncate font-mono text-[9px] text-mute-2">{sub}</p> : null}
     </div>
   );
 }
@@ -681,8 +699,10 @@ function Field({
   }, [value, focused]);
 
   return (
-    <label className="block space-y-1">
-      <span className="font-mono text-[10px] uppercase tracking-widest text-mute">{label}</span>
+    <label className="block min-w-0 space-y-1">
+      <span className="block truncate font-mono text-[10px] uppercase tracking-widest text-mute">
+        {label}
+      </span>
       <input
         type="number"
         value={draft}
@@ -705,7 +725,7 @@ function Field({
           setDraft(String(next));
           if (next !== value) onChange(next);
         }}
-        className="min-h-11 w-full rounded-md border border-line bg-ink-850 px-3 py-2 font-mono text-base focus:border-neon focus:bg-ink-900 focus:outline-none sm:text-sm"
+        className="min-h-11 w-full min-w-0 rounded-md border border-line bg-ink-850 px-2.5 py-2 font-mono text-base focus:border-neon focus:bg-ink-900 focus:outline-none sm:text-sm"
       />
     </label>
   );

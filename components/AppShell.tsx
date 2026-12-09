@@ -210,7 +210,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <StartBotBanner onStart={() => setBotModalOpen(true)} walletOk={walletOk} />
       ) : null}
 
-      <main className="mx-auto w-full max-w-[1480px] px-3 pb-28 pt-4 sm:px-5 sm:pb-8 sm:pt-6">
+      <main className="mx-auto w-full max-w-[1480px] px-3 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-4 sm:px-5 sm:pb-10 sm:pt-6">
         <div className="page-in">{children}</div>
       </main>
 
@@ -278,7 +278,7 @@ function Header(props: {
   const mobileAccent = headerProfile?.color ?? "#39ff88";
   const mobileInitial = (headerAccount?.username ?? "?").slice(0, 1).toUpperCase();
   return (
-    <header className="safe-top sticky top-0 z-30 border-b border-line-soft/70 bg-ink-950/75 backdrop-blur-xl">
+    <header className="safe-top app-header sticky top-0 z-30 border-b border-white/[0.06]">
       <div
         aria-hidden
         className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-neon/35 to-transparent"
@@ -303,7 +303,7 @@ function Header(props: {
         >
           <span
             aria-hidden
-            className="relative flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl border border-neon/35 bg-gradient-to-br from-neon/25 via-info/10 to-transparent text-neon shadow-[0_0_22px_-6px_rgba(61,255,154,0.75)] transition-transform duration-200 group-hover:scale-105"
+            className="relative flex h-9 w-9 items-center justify-center overflow-hidden rounded-[0.7rem] border border-neon/40 bg-gradient-to-br from-neon/30 via-info/15 to-transparent text-neon shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_0_24px_-8px_rgba(61,255,154,0.9)] transition-transform duration-200 group-hover:scale-105"
           >
             <svg width="17" height="17" viewBox="0 0 16 16" fill="currentColor" aria-hidden>
               <path d="M2 11l3-6 3 3 3-7 3 9" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
@@ -320,10 +320,7 @@ function Header(props: {
           </span>
         </Link>
 
-        <nav
-          aria-label="Primary"
-          className={`${props.navOpen ? "flex" : "hidden"} absolute left-3 right-3 top-[calc(100%+6px)] z-40 flex-col gap-1 rounded-xl border border-line bg-ink-900/95 p-2 shadow-2xl backdrop-blur-xl sm:!static sm:!flex sm:w-auto sm:flex-row sm:items-center sm:gap-1 sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none`}
-        >
+        <nav aria-label="Primary" className="nav-rail hidden items-center gap-0.5 sm:flex">
           {NAV.map((item) => {
             const active =
               item.href === "/"
@@ -336,19 +333,13 @@ function Header(props: {
                 onClick={() => props.setNavOpen(false)}
                 className={`press relative flex items-center gap-2 rounded-lg px-3 py-2 text-sm transition-all duration-150 sm:py-1.5 ${
                   active
-                    ? "bg-gradient-to-b from-neon/20 to-neon/5 text-neon shadow-[inset_0_0_0_1px_rgba(61,255,154,0.28),0_0_20px_-10px_rgba(61,255,154,0.9)]"
-                    : "text-mute hover:bg-ink-800/80 hover:text-white"
+                    ? "bg-gradient-to-b from-neon/[0.18] to-neon/[0.04] text-neon shadow-[inset_0_0_0_1px_rgba(61,255,154,0.26),0_8px_24px_-16px_rgba(61,255,154,1)]"
+                    : "text-mute hover:bg-white/[0.05] hover:text-white"
                 }`}
                 aria-current={active ? "page" : undefined}
               >
                 <NavIcon name={item.icon} className="h-4 w-4" />
                 <span>{item.label}</span>
-                {active ? (
-                  <span
-                    aria-hidden
-                    className="absolute inset-x-3 -bottom-px hidden h-px rounded-full bg-neon/70 sm:block"
-                  />
-                ) : null}
               </Link>
             );
           })}
@@ -370,7 +361,7 @@ function Header(props: {
           /> : null}
           <Link
             href="/settings"
-            className="press hidden h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line bg-ink-800/80 text-mute hover:border-neon hover:text-neon sm:flex"
+            className="press hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/[0.07] bg-ink-800/80 text-mute hover:border-neon/60 hover:text-neon sm:flex"
             aria-label="Settings"
             title="Settings"
           >
@@ -452,7 +443,7 @@ function BalanceChip(props: {
           : "Wallet balance"
       }
       data-tip-pos="bottom"
-      className="press inline-flex max-w-[35vw] items-center gap-1.5 rounded-md border border-line bg-ink-800/80 px-2 py-1.5 font-mono text-xs hover:border-neon hover:bg-ink-800 sm:max-w-none sm:px-2.5"
+      className="press inline-flex max-w-[35vw] items-center gap-1.5 rounded-lg border border-white/[0.07] bg-gradient-to-b from-ink-800/90 to-ink-850/90 px-2 py-1.5 font-mono text-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] hover:border-neon/60 sm:max-w-none sm:px-2.5"
     >
       <span aria-hidden className="relative flex h-1.5 w-1.5">
         {props.live ? (
@@ -490,7 +481,7 @@ function StatusPill(props: { simulate: boolean; botRunning: boolean; autoTrade: 
       <span
         data-tip="Auto-trade bot is running"
         data-tip-pos="bottom"
-        className="hidden items-center gap-1.5 rounded-md border border-neon/40 bg-neon/10 px-2.5 py-1 font-mono text-[11px] font-semibold text-neon sm:inline-flex"
+        className="hidden items-center gap-1.5 rounded-full border border-neon/40 bg-neon/10 px-2.5 py-1 font-mono text-[11px] font-semibold text-neon sm:inline-flex"
       >
         <span className="relative flex h-1.5 w-1.5">
           <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-neon opacity-75" />
@@ -505,7 +496,7 @@ function StatusPill(props: { simulate: boolean; botRunning: boolean; autoTrade: 
       <span
         data-tip="Auto-trade armed"
         data-tip-pos="bottom"
-        className="hidden items-center gap-1.5 rounded-md border border-warn/40 bg-warn/10 px-2.5 py-1 font-mono text-[11px] font-semibold text-warn sm:inline-flex"
+        className="hidden items-center gap-1.5 rounded-full border border-warn/40 bg-warn/10 px-2.5 py-1 font-mono text-[11px] font-semibold text-warn sm:inline-flex"
       >
         <span className="h-1.5 w-1.5 rounded-full bg-warn" />
         AUTO
@@ -516,7 +507,7 @@ function StatusPill(props: { simulate: boolean; botRunning: boolean; autoTrade: 
     <span
       data-tip={props.simulate ? "Simulate mode — paper trades only" : "Live mode — real SOL trades"}
       data-tip-pos="bottom"
-      className={`hidden items-center gap-1.5 rounded-md border px-2.5 py-1 font-mono text-[11px] font-semibold sm:inline-flex ${
+      className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[11px] font-semibold sm:inline-flex ${
         props.simulate
           ? "border-warn/40 bg-warn/10 text-warn"
           : "border-danger/40 bg-danger/10 text-danger"
@@ -534,40 +525,53 @@ function BotRunningStrip(props: {
   walletOk: boolean;
   onStop: () => void;
 }) {
-  const [now, setNow] = useState<number>(Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, []);
-  const age = props.session ? humanizeAge(now - props.session.startedAt) : "—";
+  const ticks = [
+    "BOT ACTIVE",
+    props.simulate ? "PAPER MODE" : "LIVE MAINNET",
+    "AUTO-BUY ON",
+    "RISK CAPS ENFORCED",
+    "PIPELINE LIVE",
+    "TP / SL ARMED",
+  ];
+  // Four repeats per group keep a single group wider than any viewport; the
+  // second group is identical, which is what makes -50% loop seamlessly.
+  const group = [...ticks, ...ticks, ...ticks, ...ticks];
   return (
-    <div className="relative overflow-hidden border-b border-neon/30 bg-gradient-to-r from-neon/15 via-neon/5 to-neon/15">
-      <div
-        aria-hidden
-        className="marquee pointer-events-none absolute inset-y-0 left-0 flex w-max items-center whitespace-nowrap font-mono text-[10px] uppercase tracking-[0.4em] text-neon/20"
-      >
-        {Array.from({ length: 6 }).map((_, i) => (
-          <span key={i}>AUTO TRADING · PUMP TRADER · BOT ACTIVE ·&nbsp;</span>
-        ))}
-      </div>
-      <div className="relative mx-auto flex max-w-[1400px] items-center justify-between gap-3 px-3 py-2 sm:px-4">
-        <div className="flex items-center gap-2 text-xs">
-          <span className="relative flex h-2.5 w-2.5">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-neon opacity-75" />
-            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-neon" />
-          </span>
-          <span className="font-mono text-neon">
-            BOT RUNNING · {props.simulate ? "SIMULATE" : "LIVE"}
-            {age !== "—" ? ` · ${age}` : ""}
-          </span>
-          {!props.walletOk ? (
-            <span className="font-mono text-warn">· wallet disconnected</span>
-          ) : null}
+    <div className="relative overflow-hidden border-b border-neon/25 bg-gradient-to-r from-neon/[0.09] via-ink-950 to-neon/[0.09]">
+      <div aria-hidden className="overflow-hidden border-b border-neon/10">
+        <div className="ticker py-1.5">
+          {[0, 1].map((g) => (
+            <div className="ticker-group" key={g}>
+              {group.map((t, i) => (
+                <span
+                  key={`${g}-${i}`}
+                  className="mx-3 inline-flex items-center gap-3 font-mono text-[10px] uppercase tracking-[0.28em] text-neon/30"
+                >
+                  {t}
+                  <span className="text-neon/15">◆</span>
+                </span>
+              ))}
+            </div>
+          ))}
         </div>
+      </div>
+      <div className="relative mx-auto flex max-w-[1480px] flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 sm:px-5">
+        <span className="relative flex h-2.5 w-2.5 shrink-0">
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-neon opacity-75" />
+          <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-neon" />
+        </span>
+        <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-neon">
+          Bot running
+        </span>
+        <span className="chip chip-neon">{props.simulate ? "paper" : "live"}</span>
+        {props.session ? <BotUptime startedAt={props.session.startedAt} /> : null}
+        {!props.walletOk ? (
+          <span className="font-mono text-[11px] text-warn">wallet disconnected</span>
+        ) : null}
         <button
           type="button"
           onClick={props.onStop}
-          className="press rounded border border-danger/60 bg-danger/10 px-3 py-1 font-mono text-[11px] font-semibold text-danger hover:bg-danger/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger"
+          className="press ml-auto rounded-lg border border-danger/60 bg-danger/10 px-3 py-1.5 font-mono text-[11px] font-semibold text-danger hover:bg-danger/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger"
         >
           STOP
         </button>
@@ -576,11 +580,22 @@ function BotRunningStrip(props: {
   );
 }
 
+// Kept separate so the 1s clock tick never re-renders the ticker track.
+function BotUptime({ startedAt }: { startedAt: number }) {
+  const [now, setNow] = useState<number>(Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  return <span className="font-mono text-[11px] text-mute">up {humanizeAge(now - startedAt)}</span>;
+}
+
 function StartBotBanner({ onStart, walletOk }: { onStart: () => void; walletOk: boolean }) {
   return (
-    <div className="relative overflow-hidden border-b border-line/60 bg-gradient-to-r from-ink-900 via-ink-850 to-ink-900">
-      <div aria-hidden className="pointer-events-none absolute inset-0 grid-bg opacity-40" />
-      <div className="relative mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-4">
+    <div className="relative overflow-hidden border-b border-white/[0.06] bg-gradient-to-r from-ink-900/90 via-ink-850/80 to-ink-900/90">
+      <div aria-hidden className="pointer-events-none absolute inset-0 grid-bg opacity-30" />
+      <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-neon/25 to-transparent" />
+      <div className="relative mx-auto flex max-w-[1480px] flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-5">
         <div className="min-w-0 flex-1">
           <p className="font-mono text-[11px] uppercase tracking-widest text-neon">Autonomous trading</p>
           <p className="mt-0.5 text-sm text-mute">
@@ -591,7 +606,7 @@ function StartBotBanner({ onStart, walletOk }: { onStart: () => void; walletOk: 
         <button
           type="button"
           onClick={onStart}
-          className="press inline-flex shrink-0 items-center gap-2 rounded-md border border-neon bg-gradient-to-br from-neon to-emerald-400 px-4 py-2 font-mono text-sm font-semibold text-ink-950 shadow-neon transition-all hover:shadow-[0_0_28px_rgba(57,255,136,0.6)] focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          className="press inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-neon bg-gradient-to-br from-neon to-emerald-400 px-4 py-2 font-mono text-sm font-semibold text-ink-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_14px_34px_-18px_rgba(61,255,154,0.95)] transition-all hover:-translate-y-px hover:shadow-[0_0_28px_rgba(57,255,136,0.55)] focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
         >
           <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden fill="currentColor">
             <path d="M3 1.5v11l9-5.5z" />
@@ -609,7 +624,7 @@ function StartBotBanner({ onStart, walletOk }: { onStart: () => void; walletOk: 
 function BottomTabBar({ pathname }: { pathname: string }) {
   return (
     <nav
-      className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-line-soft/80 bg-ink-950/90 backdrop-blur-xl sm:hidden"
+      className="tabbar fixed inset-x-2 bottom-[calc(env(safe-area-inset-bottom)+0.5rem)] z-30 rounded-2xl sm:hidden"
       aria-label="Mobile"
     >
       <div className="mx-auto flex max-w-lg items-stretch">

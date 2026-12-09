@@ -130,7 +130,7 @@ export function MarketsView() {
               </span>
               Live markets
             </p>
-            <h1 className="mt-3 text-3xl font-semibold leading-[1.05] tracking-tight text-white sm:text-[2.6rem]">
+            <h1 className="mt-3 text-balance text-3xl font-semibold leading-[1.05] tracking-tight text-white sm:text-[2.65rem]">
               Trade <span className="text-gradient">pump.fun</span> like a terminal
             </h1>
             <p className="mt-2 max-w-xl text-sm leading-relaxed text-mute">
@@ -180,7 +180,7 @@ export function MarketsView() {
         </div>
 
         <div className="relative mt-4 flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border border-line bg-ink-900/70 p-0.5">
+          <div className="inline-flex rounded-xl border border-white/[0.06] bg-ink-950/60 p-1">
             {(["trending", "newest"] as const).map((k) => (
               <button
                 key={k}
@@ -305,7 +305,7 @@ export function MarketsView() {
                           className={`group relative cursor-pointer border-t border-line-soft/40 transition-colors ${
                             active
                               ? "bg-neon/10"
-                              : "hover:bg-ink-800/60"
+                              : "hover:bg-white/[0.03]"
                           }`}
                           onClick={() => setActiveMint(c.mint)}
                         >
@@ -454,7 +454,7 @@ function HeroStat({
   tone?: "mute" | "neon";
 }) {
   return (
-    <div className="rounded-xl border border-line/70 bg-ink-950/40 px-3 py-2 backdrop-blur-sm">
+    <div className="stat-tile min-w-0 px-3 py-2.5">
       <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-mute-2">{label}</p>
       <p
         className={`mt-1 truncate font-mono text-sm ${

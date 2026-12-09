@@ -54,7 +54,7 @@ export function QuickMintFAB({ visible }: { visible: boolean }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="press fixed bottom-[calc(env(safe-area-inset-bottom)+68px)] right-4 z-40 flex h-14 w-14 items-center justify-center rounded-full border border-neon/50 bg-gradient-to-br from-neon to-emerald-400 text-ink-950 shadow-[0_8px_30px_rgba(57,255,136,0.5)] transition-transform hover:scale-105 active:scale-95 sm:hidden"
+        className="press fixed bottom-[calc(env(safe-area-inset-bottom)+88px)] right-4 z-40 flex h-14 w-14 items-center justify-center rounded-full border border-neon/50 bg-gradient-to-br from-neon to-emerald-400 text-ink-950 shadow-[0_10px_36px_rgba(57,255,136,0.45),inset_0_1px_0_rgba(255,255,255,0.5)] transition-transform hover:scale-105 active:scale-95 sm:hidden"
         aria-label="Quick trade · paste mint"
       >
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden>
